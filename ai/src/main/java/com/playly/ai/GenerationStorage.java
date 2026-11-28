@@ -47,6 +47,7 @@ final class GenerationStorage implements AutoCloseable {
 
     GenerationStorage() {
         validationKey = env("PLAYLY_VALIDATION_KEY", "").getBytes(StandardCharsets.UTF_8);
+
         if (validationKey.length < 32) throw new IllegalArgumentException("Configure PLAYLY_VALIDATION_KEY (at least 32 bytes).");
         s3 = S3Client.builder().endpointOverride(URI.create(env("S3_ENDPOINT", "http://localhost:9000")))
                 .region(Region.US_EAST_1).serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true)

@@ -436,3 +436,15 @@ Gradle генерирует исходники перед компиляцией
 3. Отправьте изменения в `main` или отправьте тег релиза, например `v0.1.0`.
 
 У каждой публикации есть тег `sha-<полный SHA коммита>`. Push в `main` также обновляет `latest`, а push тега публикует одноимённый тег образа, например `v0.1.0`.
+
+#### Автообновление homeserver
+
+Задача `deploy` в [ci.yml](.github/workflows/ci.yml) для push в `main` запускается после публикации обоих образов. GitHub runner подключается по SSH к `sysadmin@playly.space` на порту 22 и передаёт номер запуска и SHA коммита скрипту [deploy-release.sh](infra/deploy/homeserver/deploy-release.sh) на ВМ. Скрипт скачивает образы по тегу коммита и обновляет `core`, `ai` и `runner` в Compose-проекте `~/playly`. Он закрепляет версию в `compose.override.yaml` после проверки готовности контейнеров и ответа `/actuator/health`. При ошибке выкладки скрипт пытается восстановить предыдущие образы.
+
+Установите скрипт как `~/playly/deploy-release.sh` с правами на запуск. Для отдельного ключа деплоя добавьте в `~/.ssh/authorized_keys` запись вида:
+
+```text
+restrict,command="/home/sysadmin/playly/deploy-release.sh" ssh-ed25519 <публичный-ключ>
+```
+
+Добавьте закрытый ключ деплоя в секрет репозитория GitHub `PLAYLY_SSH_KEY`. При смене SSH-ключа хоста обновите строку `known_hosts` в задаче `deploy`. Публичный ключ хоста берётся из `/etc/ssh/ssh_host_ed25519_key.pub` на ВМ.

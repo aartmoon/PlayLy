@@ -185,3 +185,28 @@ jobs:
           cache-to: type=gha,scope=${{ matrix.image }}-release,mode=max
           tags: ${{ steps.metadata.outputs.tags }}
           labels: ${{ steps.metadata.outputs.labels }}
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions: {}
+    steps:
+      - name: Deploy over SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.PLAYLY_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          : "${SSH_PRIVATE_KEY:?Set PLAYLY_SSH_KEY}"
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -f -- "$ssh_dir/id_ed25519" "$ssh_dir/known_hosts"; rmdir -- "$ssh_dir"' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > "$ssh_dir/id_ed25519"
+          unset SSH_PRIVATE_KEY
+          printf '%s\n' 'playly.space ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEYAns0AvljKcYmc+DIjVh6rq6JGhP2kUELOsn8qjXnK' > "$ssh_dir/known_hosts"
+          ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
+            -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null \
+            -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
+            -i "$ssh_dir/id_ed25519" sysadmin@playly.space \
+            "deploy ${GITHUB_RUN_NUMBER} ${GITHUB_SHA}"

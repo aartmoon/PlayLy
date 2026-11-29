@@ -34,12 +34,11 @@ import java.io.IOException
 import java.util.UUID
 
 @Composable
-internal fun PlayerScreen(player: PlayerUi, send: (Message) -> Unit) {
+internal fun PlayerScreen(player: PlayerUi, crashed: Boolean, setCrashed: (Boolean) -> Unit, send: (Message) -> Unit) {
     val files = player.packageFiles
     var restart by remember(files) { mutableIntStateOf(0) }
-    var crashed by remember(files, restart) { mutableStateOf(false) }
     if (player.error == null && !crashed && files != null) {
-        key(files, restart) { GameWebView(files) { crashed = true } }
+        key(files, restart) { GameWebView(files) { setCrashed(true) } }
     } else {
         ScreenColumn {
             when {
@@ -49,6 +48,7 @@ internal fun PlayerScreen(player: PlayerUi, send: (Message) -> Unit) {
                 }
                 crashed -> StatePanel(R.string.player_failed, error = true, actionLabel = R.string.player_restart) {
                     restart++
+                    setCrashed(false)
                 }
                 else -> BusyState(R.string.player_loading)
             }

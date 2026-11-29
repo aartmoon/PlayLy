@@ -12,10 +12,11 @@ CREATE = "Create a cyan coin game with touch controls."
 EDIT = "Change the coin color to orange."
 DENY = "Fixture policy rejection."
 SOURCE = """import Phaser from 'phaser'
+import { createGame } from './playly'
 class CoinGame extends Phaser.Scene {
   create(): void {
-    const coin = this.add.circle(400, 300, 40, COLOR).setInteractive()
-    const title = this.add.text(220, 120, 'Tap the coin', { fontSize: '40px' })
+    const coin = this.add.circle(this.scale.width / 2, this.scale.height / 2, 40, COLOR).setInteractive()
+    const title = this.add.text(this.scale.width / 2, 70, 'Tap the coin').setOrigin(0.5)
     coin.on('pointerdown', () => {
       coin.setVisible(false)
       title.setText('Coin collected! Tap here to replay').setInteractive()
@@ -23,11 +24,7 @@ class CoinGame extends Phaser.Scene {
     })
   }
 }
-new Phaser.Game({
-  type: Phaser.CANVAS, parent: 'game', width: 800, height: 600, banner: false,
-  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-  audio: { noAudio: true }, scene: [CoinGame],
-})
+createGame({ audio: { noAudio: true }, scene: [CoinGame] })
 """
 
 
@@ -50,8 +47,9 @@ def prepare(directory):
             input=json.dumps(files).encode(), stdout=subprocess.PIPE, check=True, timeout=150,
         )
         parsed = json.loads(result.stdout)
-        assert any(entry["path"] == "index.html" for entry in parsed)
-        assert any(base64.b64decode(entry["data"]) for entry in parsed if entry["path"].endswith(".js"))
+        assert any(entry["path"] == "index.html" for entry in parsed["files"])
+        assert any(base64.b64decode(entry["data"]) for entry in parsed["files"] if entry["path"].endswith(".js"))
+        assert [entry["orientation"] for entry in parsed["observations"]] == ["portrait", "landscape"]
         (directory / f"{name}.json").write_bytes(result.stdout)
 
 
@@ -77,7 +75,8 @@ def serve(directory):
                             return
                     self.send_error(400)
                     return
-                context = json.loads(payload["messages"][-1]["content"])
+                content = payload["messages"][-1]["content"]
+                context = json.loads(content[0]["text"] if isinstance(content, list) else content)
                 if self.path == "/generate":
                     prompt = context["brief"]
                     if prompt == CREATE and context["currentFiles"] == []:
@@ -89,6 +88,11 @@ def serve(directory):
                         return
                     response = {"files": files, "done": True, "remaining": ""}
                 elif self.path == "/judge":
+                    if "observations" in context:
+                        images = content[1:] if isinstance(content, list) else []
+                        if len(images) != 4 or any(part.get("type") != "image_url" for part in images):
+                            self.send_error(400)
+                            return
                     allowed = context.get("request") != DENY
                     response = {"allowed": allowed, "score": int(allowed)}
                 else:

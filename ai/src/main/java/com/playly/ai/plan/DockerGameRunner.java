@@ -48,6 +48,10 @@ final class DockerGameRunner {
     }
 
     Path build(List<GeneratedSources.SourceFile> sources) throws IOException, InterruptedException {
+        return writePackage(runBuild(sources));
+    }
+
+    byte[] runBuild(List<GeneratedSources.SourceFile> sources) throws IOException, InterruptedException {
         var temporary = Files.createTempDirectory("playly-runner-");
         try {
             var input = temporary.resolve("input.json");
@@ -55,7 +59,10 @@ final class DockerGameRunner {
             var log = temporary.resolve("runner.log");
             Files.writeString(input, JSON.toJson(sources));
             runContainer(input, result, log);
-            return writePackage(result);
+            if (Files.size(result) > RunnerServer.MAX_OUTPUT) {
+                throw new IOException("Game sandbox response exceeds the size limit.");
+            }
+            return Files.readAllBytes(result);
         } finally {
             deleteTree(temporary);
         }
@@ -108,14 +115,11 @@ final class DockerGameRunner {
         }
     }
 
-    private Path writePackage(Path result) throws IOException {
-        if (Files.size(result) > 24 * 1024 * 1024) {
-            throw new IOException("Game sandbox response exceeds the size limit.");
-        }
+    private Path writePackage(byte[] result) throws IOException {
         ArtifactFile[] files;
-        try (var reader = Files.newBufferedReader(result)) {
-            files = JSON.fromJson(reader, ArtifactFile[].class);
-        } catch (JsonParseException exception) {
+        try {
+            files = JSON.fromJson(new String(result, StandardCharsets.UTF_8), BuildOutput.class).files();
+        } catch (JsonParseException | NullPointerException exception) {
             throw new IOException("Game sandbox returned invalid output.", exception);
         }
         if (files == null || files.length == 0 || files.length > 512) {
@@ -166,4 +170,5 @@ final class DockerGameRunner {
     }
 
     private record ArtifactFile(String path, String data) {}
+    private record BuildOutput(ArtifactFile[] files) {}
 }

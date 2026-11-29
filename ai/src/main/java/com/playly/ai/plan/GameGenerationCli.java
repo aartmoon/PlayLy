@@ -36,8 +36,8 @@ public final class GameGenerationCli {
 
     static Map<String, String> examples() throws IOException {
         var result = new LinkedHashMap<String, String>();
-        for (String file : List.of("CoinScene.ts", "art.ts")) {
-            try (var stream = GameGenerationCli.class.getResourceAsStream("/game/examples/" + file)) {
+        for (String file : List.of("sdk/index.ts", "examples/meteor.ts", "examples/mosaic.ts")) {
+            try (var stream = GameGenerationCli.class.getResourceAsStream("/game/" + file)) {
                 if (stream == null) {
                     throw new IOException("Missing Phaser example: " + file);
                 }

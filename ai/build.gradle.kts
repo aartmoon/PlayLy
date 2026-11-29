@@ -65,9 +65,11 @@ tasks.register<JavaExec>("serveRunner") {
 }
 
 tasks.processResources {
-    from("../game-template/src") {
-        include("*.ts")
+    from("../game-template/src/examples") {
         into("game/examples")
+    }
+    from("../game-template/src/playly/index.ts") {
+        into("game/sdk")
     }
 }
 

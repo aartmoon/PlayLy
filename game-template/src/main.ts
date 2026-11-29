@@ -11,7 +11,7 @@ const scene = new CoinScene(bindControls(), (collected, total) => {
 })
 
 new Phaser.Game({
-  type: Phaser.CANVAS,
+  type: Phaser.AUTO,
   width: WIDTH,
   height: HEIGHT,
   parent: 'game',

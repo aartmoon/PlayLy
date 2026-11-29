@@ -115,7 +115,20 @@ final class ChatCompletionsClient {
     }
 
     String complete(String instructions, String prompt) throws IOException, InterruptedException {
-        var payload = new Request(model, List.of(new Message("system", instructions), new Message("user", prompt)),
+        return complete(instructions, prompt, List.of());
+    }
+
+    String complete(String instructions, String prompt, List<String> screenshots) throws IOException, InterruptedException {
+        Object input = prompt;
+        if (!screenshots.isEmpty()) {
+            var parts = new java.util.ArrayList<ContentPart>();
+            parts.add(new ContentPart("text", prompt, null));
+            for (String screenshot : screenshots) {
+                parts.add(new ContentPart("image_url", null, new ImageUrl("data:image/jpeg;base64," + screenshot)));
+            }
+            input = parts;
+        }
+        var payload = new Request(model, List.of(new Message("system", instructions), new Message("user", input)),
                 responseFormat, reasoningEffort);
         var request = HttpRequest.newBuilder(endpoint)
                 .timeout(requestTimeout)
@@ -171,7 +184,9 @@ final class ChatCompletionsClient {
                            @SerializedName("reasoning_effort") String reasoningEffort) {}
     private record ResponseFormat(String type, @SerializedName("json_schema") ResponseSchema schema) {}
     private record ResponseSchema(String name, boolean strict, JsonElement schema) {}
-    private record Message(String role, String content) {}
+    private record Message(String role, Object content) {}
+    private record ContentPart(String type, String text, @SerializedName("image_url") ImageUrl imageUrl) {}
+    private record ImageUrl(String url) {}
     private record Completion(List<Choice> choices) {}
     private record Choice(@SerializedName("finish_reason") String finishReason, Reply message) {}
     private record Reply(JsonElement content, JsonElement refusal) {}

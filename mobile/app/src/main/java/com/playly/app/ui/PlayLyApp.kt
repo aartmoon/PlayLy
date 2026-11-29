@@ -18,6 +18,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.playly.app.R
 
@@ -28,6 +30,22 @@ fun PlayLyApp(model: PlayLyViewModel) {
     val send = model::dispatch
     val activity = LocalActivity.current
     val dark = state.appearance.isDark()
+    val player = state.player?.takeIf { state.overlay == Overlay.PLAYER }
+    var gameFailed by remember(player?.packageFiles) { mutableStateOf(false) }
+    val fullscreen = player?.packageFiles != null && player.error == null && !gameFailed
+    val window = activity?.window
+    if (fullscreen && window != null) {
+        DisposableEffect(window) {
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            val previousBehavior = controller.systemBarsBehavior
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+            onDispose {
+                controller.systemBarsBehavior = previousBehavior
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
     SideEffect {
         activity?.window?.let { window ->
             WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -47,7 +65,8 @@ fun PlayLyApp(model: PlayLyViewModel) {
             val showNavigation = state.overlay != Overlay.APPEARANCE &&
                 state.overlay != Overlay.AUTH && state.overlay != Overlay.PLAYER
             Scaffold(
-                topBar = { AppBar(state.overlay, send) },
+                topBar = { if (!fullscreen) AppBar(state.overlay, send) },
+                contentWindowInsets = if (fullscreen) WindowInsets.displayCutout else ScaffoldDefaults.contentWindowInsets,
                 bottomBar = {
                     if (showNavigation && !expanded) AppNavigation(state.tab) { send(Message.Select(it)) }
                 },
@@ -67,7 +86,7 @@ fun PlayLyApp(model: PlayLyViewModel) {
                                 Overlay.APPEARANCE -> AppearanceScreen(state.draftAppearance, send)
                                 Overlay.AUTH -> AuthScreen(state, send)
                                 Overlay.DETAILS -> state.details?.let { GameDetailsScreen(it, state.profile, send) }
-                                Overlay.PLAYER -> state.player?.let { PlayerScreen(it, send) }
+                                Overlay.PLAYER -> player?.let { PlayerScreen(it, gameFailed, { gameFailed = it }, send) }
                                 Overlay.GENERATION -> state.generation?.let { GenerationScreen(it, send) }
                                 null -> when (state.tab) {
                                     Tab.CATALOG -> CatalogScreen(state, send)

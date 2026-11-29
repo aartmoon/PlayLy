@@ -1,6 +1,5 @@
 package com.playly.ai.plan;
 
-import com.google.gson.Gson;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 
@@ -9,8 +8,6 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.MessageDigest;
-import java.util.Base64;
-import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
@@ -19,7 +16,6 @@ import java.util.concurrent.TimeUnit;
 public final class RunnerServer {
     static final int MAX_INPUT = 2 * 1024 * 1024;
     static final int MAX_OUTPUT = 24 * 1024 * 1024;
-    private static final Gson JSON = new Gson();
     private static final Semaphore BUILD_SLOT = new Semaphore(1);
 
     private RunnerServer() {}
@@ -72,17 +68,8 @@ public final class RunnerServer {
                 var source = GeneratedSources.parseArchive(new String(body, StandardCharsets.UTF_8));
                 var temporary = Files.createTempDirectory("playly-build-");
                 try {
-                    var output = new DockerGameRunner(temporary.resolve("dist"), runtime).build(source);
-                    try (var paths = Files.walk(output)) {
-                        var files = new java.util.ArrayList<Map<String, String>>();
-                        for (var path : paths.filter(Files::isRegularFile).sorted().toList()) {
-                            files.add(Map.of("path", output.relativize(path).toString().replace('\\', '/'),
-                                    "data", Base64.getEncoder().encodeToString(Files.readAllBytes(path))));
-                        }
-                        byte[] result = JSON.toJson(files).getBytes(StandardCharsets.UTF_8);
-                        if (result.length > MAX_OUTPUT) throw new IOException("Runner output is too large");
-                        respond(exchange, 200, result);
-                    }
+                    var runner = new DockerGameRunner(temporary.resolve("dist"), runtime);
+                    respond(exchange, 200, runner.runBuild(source));
                 } finally {
                     DockerGameRunner.deleteTree(temporary);
                 }

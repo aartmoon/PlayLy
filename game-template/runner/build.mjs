@@ -29,9 +29,12 @@ class RejectedGame extends Error {
 
 function verifyImports(files) {
   const allowedPaths = new Set(files.map(file => resolve(work, file.path)))
+  const sdk = join(work, 'src/playly')
   for (const { path, content } of files) {
     const source = ts.createSourceFile(path, content, ts.ScriptTarget.ES2020, true)
     const reject = message => { throw new RejectedGame(20, path + ': ' + message) }
+    const location = resolve(work, path)
+    if (location === sdk + '.ts' || location.startsWith(sdk + sep)) reject('The PlayLy SDK path is reserved.')
     const base = dirname(resolve(work, path))
     if (source.referencedFiles.length || source.typeReferenceDirectives.length || source.libReferenceDirectives.length) {
       reject('Triple-slash references are disabled.')
@@ -54,7 +57,8 @@ function verifyImports(files) {
         if (specifier && specifier !== 'phaser') {
           const target = resolve(base, specifier)
           if (!/^\.\.?\//.test(specifier) || !target.startsWith(join(work, 'src') + sep)
-              || ![target, target + '.ts', join(target, 'index.ts')].some(file => allowedPaths.has(file))) {
+              || (target !== sdk && target !== join(sdk, 'index') && target !== join(sdk, 'index.ts')
+                  && ![target, target + '.ts', join(target, 'index.ts')].some(file => allowedPaths.has(file)))) {
             reject('Import must resolve to Phaser or a generated file: ' + specifier)
           }
         }
@@ -87,6 +91,9 @@ async function build(files) {
     await copyFile(join('/runner', name), join(work, name))
   }
   await symlink('/runner/node_modules', join(work, 'node_modules'), 'dir')
+  const sdk = join(work, 'src/playly')
+  await mkdir(sdk, { recursive: true })
+  for (const name of ['index.ts', 'sprites.ts']) await copyFile(join('/runner/playly', name), join(sdk, name))
   for (const { path, content } of files) {
     const target = resolve(work, path)
     if (!target.startsWith(join(work, 'src') + sep) || !target.endsWith('.ts')) {
@@ -118,18 +125,20 @@ async function testGame() {
   })
   let browser
   try {
-    browser = await chromium.launch({ timeout: 10_000 })
+    browser = await chromium.launch({ timeout: 10_000, args: ['--enable-unsafe-swiftshader'] })
     const origin = 'http://127.0.0.1:' + server.address().port
     const portrait = devices['Pixel 7']
     const landscape = devices['Pixel 7 landscape']
-    for (const device of [portrait, landscape]) {
+    const observations = []
+    for (const [orientation, device] of [['portrait', portrait], ['landscape', landscape]]) {
       const page = await browser.newPage({ ...device, serviceWorkers: 'block' })
       try {
-        await exercise(page, origin, device.viewport)
+        observations.push({ orientation, ...await exercise(page, origin, device.viewport) })
       } finally {
         await page.close()
       }
     }
+    return observations
   } finally {
     try {
       await browser?.close()
@@ -153,24 +162,59 @@ async function exercise(page, origin, viewport) {
     addError('Game requested a resource outside its package.')
     return route.abort()
   })
+  let observations
   try {
     await page.goto(origin + '/index.html', { waitUntil: 'load', timeout: 8000 })
     const canvas = page.locator('#game canvas').first()
     await canvas.waitFor({ state: 'visible', timeout: 8000 })
     const bounds = await canvas.boundingBox()
-    if (!bounds || bounds.width <= 1 || bounds.height <= 1 || bounds.x < -1 || bounds.y < -1
-        || bounds.x + bounds.width > viewport.width + 1 || bounds.y + bounds.height > viewport.height + 1) {
-      throw new Error('The game canvas does not fit the mobile viewport.')
+    if (!bounds || Math.abs(bounds.x) > 1 || Math.abs(bounds.y) > 1
+        || Math.abs(bounds.width - viewport.width) > 1 || Math.abs(bounds.height - viewport.height) > 1) {
+      throw new Error('The game canvas must fill the mobile viewport in both orientations. Use PlayLy SDK resize mode.')
     }
+    const devtools = await page.context().newCDPSession(page)
+    const { frameTree } = await devtools.send('Page.getFrameTree')
+    const { executionContextId } = await devtools.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id })
+    const heapBefore = await devtools.send('Runtime.getHeapUsage')
+    const capture = async () => (await page.screenshot({ type: 'jpeg', quality: 70, scale: 'css', timeout: 2500 })).toString('base64')
+    await page.waitForTimeout(300)
+    const firstFrame = await capture()
     await canvas.tap({ timeout: 2500 })
-    await page.waitForTimeout(15_000)
+    const timing = devtools.send('Runtime.evaluate', {
+      expression: `new Promise(resolve => {
+        const start = performance.now()
+        const intervals = []
+        let previous
+        function frame(now) {
+          if (previous !== undefined) intervals.push(now - previous)
+          previous = now
+          if (now - start < 5000) requestAnimationFrame(frame)
+          else resolve(intervals)
+        }
+        requestAnimationFrame(frame)
+      })`,
+      contextId: executionContextId, awaitPromise: true, returnByValue: true,
+    })
+    const [{ result }] = await Promise.all([timing, page.waitForTimeout(15_000)])
     if (!await canvas.isVisible() || page.url() !== origin + '/index.html') {
       throw new Error('The game canvas disappeared or the game navigated away.')
+    }
+    const intervals = result.value
+    if (!Array.isArray(intervals) || intervals.length === 0) throw new Error('No browser frames were observed.')
+    intervals.sort((a, b) => a - b)
+    const heapAfter = await devtools.send('Runtime.getHeapUsage')
+    observations = {
+      fps: Math.round(1000 * intervals.length / intervals.reduce((sum, ms) => sum + ms, 0)),
+      p95FrameMs: Math.round(intervals[Math.ceil(intervals.length * 0.95) - 1]),
+      jsHeapBeforeBytes: heapBefore.usedSize,
+      jsHeapAfterBytes: heapAfter.usedSize,
+      screenshots: [firstFrame, await capture()],
     }
   } catch (error) {
     addError(error.message)
   }
   if (errors.length) throw new RejectedGame(21, errors.join('\n'))
+  return observations
 }
 
 async function pack() {
@@ -208,8 +252,8 @@ try {
   }
   const files = JSON.parse(Buffer.concat(chunks).toString('utf8'))
   await build(files)
-  await testGame()
-  process.stdout.write(JSON.stringify(await pack()))
+  const observations = await testGame()
+  process.stdout.write(JSON.stringify({ files: await pack(), observations }))
 } catch (error) {
   console.error((error.message || 'Game runner failed.').slice(0, 6000))
   process.exitCode = error instanceof RejectedGame ? error.code : 1

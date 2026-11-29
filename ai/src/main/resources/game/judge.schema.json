@@ -1,9 +1,10 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["allowed", "score"],
+  "required": ["allowed", "score", "issue"],
   "properties": {
     "allowed": {"type": "boolean"},
-    "score": {"type": "number", "minimum": 0, "maximum": 1}
+    "score": {"type": "number", "minimum": 0, "maximum": 1},
+    "issue": {"type": "string", "enum": ["none", "core_mechanic", "touch_input", "goal_or_restart", "unrelated_game", "visual_layout", "other"]}
   }
 }

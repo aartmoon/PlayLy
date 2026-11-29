@@ -33,6 +33,7 @@ def source(color):
 
 
 SOURCES = {"cyan": source("0x49dbe8"), "orange": source("0xffa44a")}
+UNPLAYABLE = [{"path": "src/main.ts", "content": "import Phaser from 'phaser'"}]
 
 
 def prepare(directory):
@@ -80,6 +81,9 @@ def serve(directory):
                 if self.path == "/generate":
                     prompt = context["brief"]
                     if prompt == CREATE and context["currentFiles"] == []:
+                        files = UNPLAYABLE
+                    elif (prompt == CREATE and context["currentFiles"] == UNPLAYABLE
+                          and context["diagnostics"] == "Complete the core gameplay loop specified in the brief."):
                         files = SOURCES["cyan"]
                     elif prompt == EDIT and context["currentFiles"] == SOURCES["cyan"]:
                         files = SOURCES["orange"]
@@ -94,7 +98,14 @@ def serve(directory):
                             self.send_error(400)
                             return
                     allowed = context.get("request") != DENY
-                    response = {"allowed": allowed, "score": int(allowed)}
+                    rules = payload["messages"][0]["content"]
+                    if "binary preflight check" in rules:
+                        if context.get("files") == UNPLAYABLE:
+                            response = {"allowed": False, "score": 0, "issue": "core_mechanic"}
+                        else:
+                            response = {"allowed": True, "score": 0.6, "issue": "none"}
+                    else:
+                        response = {"allowed": allowed, "score": int(allowed), "issue": "none"}
                 else:
                     self.send_error(404)
                     return

@@ -60,7 +60,7 @@ class MeteredModelsTest {
                 headers.add(exchange.getRequestHeaders().getFirst("Authorization"));
                 byte[] answer = """
                         {"choices":[{"finish_reason":"stop","message":{"content":"{}"}}],
-                         "usage":{"prompt_tokens":12,"completion_tokens":8,"cost":2.35}}
+                         "usage":{"prompt_tokens":12,"completion_tokens":8,"cost":60.35}}
                         """.getBytes(StandardCharsets.UTF_8);
                 exchange.sendResponseHeaders(200, answer.length);
                 exchange.getResponseBody().write(answer);
@@ -73,11 +73,11 @@ class MeteredModelsTest {
             for (var mode : List.of(Mode.BASE, Mode.PLUS, Mode.PREMIUM)) {
                 var budget = new ModelBudget();
                 assertEquals("{}", models.get(mode).complete("Return JSON", "{}", budget));
-                assertEquals(3, budget.coins());
+                assertEquals(61, budget.coins());
             }
             assertEquals(List.of("deepseek/deepseek-v4.1-flash-1017", "anthropic/claude-opus-5.5",
                     "anthropic/claude-fable-5.2"), requests);
-            assertEquals(List.of(256_000, 21_536, 10_903), limits);
+            assertEquals(List.of(256_000, 128_000, 128_000), limits);
             assertEquals(List.of("Bearer router-fixture", "Bearer router-fixture", "Bearer router-fixture"), headers);
         } finally {
             server.stop(0);

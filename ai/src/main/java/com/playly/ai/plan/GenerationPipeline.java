@@ -111,8 +111,6 @@ public final class GenerationPipeline {
             var call = tracer.spanBuilder("generation.model").startSpan();
             try (var scope = call.makeCurrent()) {
                 return mockModels ? mockCompletion(mode, existing) : generator.complete(instructions, context, budget);
-            } catch (ModelBudget.Exhausted exhausted) {
-                throw new Failure("GENERATION_BUDGET_EXCEEDED", exhausted);
             } catch (IOException error) {
                 throw new Failure("LLM_UNAVAILABLE", error);
             } finally {

@@ -3,7 +3,6 @@ package com.playly.core.generation;
 import com.playly.core.generation.GenerationModels.Failure;
 import com.playly.core.storage.GameStorage;
 import com.playly.core.storage.PackageVerifier;
-import com.playly.core.wallet.Wallets;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.kafka.annotation.KafkaListener;
@@ -102,7 +101,7 @@ class GenerationKafka {
                 || event.phase() == GenerationProgress.Phase.QUEUE
                 || event.phase() == GenerationProgress.Phase.PACKAGE_VERIFICATION
                 || (event.coinsSpent() != null && (event.type() != Type.SUCCEEDED
-                    || event.coinsSpent() < 0 || event.coinsSpent() > Wallets.RESERVATION))
+                    || event.coinsSpent() < 0))
                 || (event.manifest() != null) != (event.type() == Type.SUCCEEDED)
                 || (event.error() != null) != (event.type() == Type.FAILED)
                 || (event.manifest() != null && (event.manifest().bucket() == null || event.manifest().key() == null))

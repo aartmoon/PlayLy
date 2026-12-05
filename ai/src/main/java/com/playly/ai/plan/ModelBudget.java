@@ -5,7 +5,6 @@ import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
-import java.nio.charset.StandardCharsets;
 import java.time.DayOfWeek;
 import java.time.Instant;
 import java.time.LocalDate;
@@ -14,8 +13,6 @@ import java.util.Set;
 
 final class ModelBudget {
     private static final int FRACTION_DIGITS = 7;
-    private static final BigDecimal MAX_COINS = BigDecimal.valueOf(50);
-
     private static final Tariff DEEPSEEK_PEAK = new Tariff(300, 6, 1200);
     private static final Tariff DEEPSEEK_OFF_PEAK = new Tariff(150, 3, 600);
 
@@ -33,17 +30,6 @@ final class ModelBudget {
         return peak ? DEEPSEEK_PEAK : DEEPSEEK_OFF_PEAK;
     }
 
-    int outputLimit(Tariff tariff, String instructions, String context) throws IOException {
-        if (tariff.output() == 0) return ChatCompletionsClient.GENERATION_COMPLETION_LIMIT;
-        long inputBytes = (long) instructions.getBytes(StandardCharsets.UTF_8).length
-                + context.getBytes(StandardCharsets.UTF_8).length + 1024;
-        long available = MAX_COINS.subtract(cost).movePointRight(FRACTION_DIGITS).longValue()
-                - inputBytes * tariff.input();
-        long limit = available / tariff.output();
-        if (limit <= 0) throw new Exhausted();
-        return (int) Math.min(ChatCompletionsClient.GENERATION_COMPLETION_LIMIT, limit);
-    }
-
     void addChat(Tariff tariff, JsonObject usage) throws IOException {
         int input = tokens(usage, "prompt_tokens", true);
         int output = tokens(usage, "completion_tokens", true);
@@ -53,7 +39,7 @@ final class ModelBudget {
         }
         if (hits > input) throw new IOException("Model API reported inconsistent cache usage.");
         long units = (input - hits) * tariff.input() + hits * tariff.cachedInput() + output * tariff.output();
-        add(BigDecimal.valueOf(units, FRACTION_DIGITS));
+        cost = cost.add(BigDecimal.valueOf(units, FRACTION_DIGITS));
     }
 
     void addRouter(JsonObject usage) throws IOException {
@@ -66,7 +52,7 @@ final class ModelBudget {
             if (rubles.signum() < 0 || Math.abs((long) rubles.scale()) > 32 || rubles.precision() > 32) {
                 throw new IOException("RouterAI reported an invalid billed cost.");
             }
-            add(rubles);
+            cost = cost.add(rubles);
         } catch (NumberFormatException invalid) {
             throw new IOException("RouterAI reported an invalid billed cost.", invalid);
         }
@@ -74,11 +60,6 @@ final class ModelBudget {
 
     int coins() {
         return cost.setScale(0, RoundingMode.CEILING).intValueExact();
-    }
-
-    private void add(BigDecimal amount) throws Exhausted {
-        cost = cost.add(amount);
-        if (cost.compareTo(MAX_COINS) > 0) throw new Exhausted();
     }
 
     private static int tokens(JsonObject usage, String name, boolean required) throws IOException {
@@ -94,9 +75,5 @@ final class ModelBudget {
             throw new IOException("Model API reported invalid token usage.", invalid);
         }
         throw new IOException("Model API returned no valid " + name + " count.");
-    }
-
-    static final class Exhausted extends IOException {
-        Exhausted() { super("Generation reached its coin budget."); }
     }
 }

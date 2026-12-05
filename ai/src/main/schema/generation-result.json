@@ -48,8 +48,7 @@
     },
     "coinsSpent": {
       "type": "integer",
-      "minimum": 0,
-      "maximum": 50
+      "minimum": 0
     },
     "manifest": {
       "$ref": "object-reference.json"

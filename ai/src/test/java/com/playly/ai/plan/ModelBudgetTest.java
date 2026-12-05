@@ -38,12 +38,10 @@ class ModelBudgetTest {
     }
 
     @Test
-    void rejectsUnreportedUsageAndChargesAboveTheReserve() {
+    void rejectsUnreportedUsage() {
         var budget = new ModelBudget();
         var tariff = ModelBudget.deepSeek(Instant.parse("2026-11-30T06:00:00Z"), Set.of());
         assertThrows(IOException.class, () -> budget.addChat(tariff, null));
         assertThrows(IOException.class, () -> budget.addRouter(new com.google.gson.JsonObject()));
-        var oversized = JsonParser.parseString("{\"cost\":50.01}").getAsJsonObject();
-        assertThrows(ModelBudget.Exhausted.class, () -> budget.addRouter(oversized));
     }
 }

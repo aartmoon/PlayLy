@@ -116,7 +116,7 @@
     <string name="daily_bonus_claimed">Бонус получен. Следующий доступен после 00:00 UTC.</string>
     <string name="insufficient_coins">Для запуска нужно 50 монет. Ежедневный бонус доступен в профиле.</string>
     <string name="generation_mode">Режим генерации</string>
-    <string name="reserve_coins">На время генерации резервируем 50 монет. Остаток вернётся на баланс.</string>
+    <string name="reserve_coins">Резервируем 50 монет. При успехе спишем фактическую стоимость. Баланс может уйти в минус.</string>
     <string name="mode_econom">Эконом</string>
     <string name="model_econom">GigaChat 4 708B</string>
     <string name="mode_free">Бесплатно</string>

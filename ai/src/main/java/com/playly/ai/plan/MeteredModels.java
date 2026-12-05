@@ -16,21 +16,21 @@ import static com.playly.ai.plan.GenerationPipeline.Mode;
 final class MeteredModels {
     private static final String SCHEMA = "/game/files.schema.json";
     private static final String ROUTER_HOST = "routerai.ru";
+    private static final int ANTHROPIC_COMPLETION_LIMIT = 128_000;
 
-    // Rates only estimate an output limit. The router's billed cost determines settlement.
     enum RouterModel {
-        DEEPSEEK(Mode.BASE, "deepseek/deepseek-v4.1-flash-1017", 125, 300),
-        OPUS(Mode.PLUS, "anthropic/claude-opus-5.5", 4500, 23000),
-        FABLE(Mode.PREMIUM, "anthropic/claude-fable-5.2", 9000, 45000);
+        DEEPSEEK(Mode.BASE, "deepseek/deepseek-v4.1-flash-1017", ChatCompletionsClient.GENERATION_COMPLETION_LIMIT),
+        OPUS(Mode.PLUS, "anthropic/claude-opus-5.5", ANTHROPIC_COMPLETION_LIMIT),
+        FABLE(Mode.PREMIUM, "anthropic/claude-fable-5.2", ANTHROPIC_COMPLETION_LIMIT);
 
         final Mode mode;
         final String id;
-        final ModelBudget.Tariff estimate;
+        final int completionLimit;
 
-        RouterModel(Mode mode, String id, long inputCost, long outputCost) {
+        RouterModel(Mode mode, String id, int completionLimit) {
             this.mode = mode;
             this.id = id;
-            this.estimate = new ModelBudget.Tariff(inputCost, 0, outputCost);
+            this.completionLimit = completionLimit;
         }
     }
 
@@ -67,7 +67,8 @@ final class MeteredModels {
                         .collect(Collectors.toUnmodifiableSet());
                 models.put(Mode.BASE, (instructions, context, budget) -> {
                     var tariff = ModelBudget.deepSeek(Instant.now(), holidays);
-                    var response = complete(client, instructions, context, budget, tariff);
+                    var response = client.completeMetered(instructions, context,
+                            ChatCompletionsClient.GENERATION_COMPLETION_LIMIT, false);
                     budget.addChat(tariff, response.usage());
                     return response.text();
                 });
@@ -81,7 +82,7 @@ final class MeteredModels {
         for (var model : RouterModel.values()) {
             var client = router.forModel(model.id);
             models.put(model.mode, (instructions, context, budget) -> {
-                var response = complete(client, instructions, context, budget, model.estimate);
+                var response = client.completeMetered(instructions, context, model.completionLimit, false);
                 budget.addRouter(response.usage());
                 return response.text();
             });
@@ -96,12 +97,6 @@ final class MeteredModels {
 
     static boolean isRouterAi(URI endpoint) {
         return "https".equalsIgnoreCase(endpoint.getScheme()) && ROUTER_HOST.equalsIgnoreCase(endpoint.getHost());
-    }
-
-    private static ChatCompletionsClient.MeteredResponse complete(ChatCompletionsClient client, String instructions,
-            String context, ModelBudget budget, ModelBudget.Tariff tariff)
-            throws IOException, InterruptedException {
-        return client.completeMetered(instructions, context, budget.outputLimit(tariff, instructions, context), false);
     }
 
     private static String env(String name) { return System.getenv().getOrDefault(name, ""); }

@@ -136,7 +136,7 @@ export PLAYLY_RUNNER_TOKEN="<случайный-секрет-длиной-от-3
 
 Шлюз принимает только сборки с токеном и запускает контейнеры без сети и доступа к Docker-сокету. Он рассчитан на закрытую сеть. Для доступа через другую сеть используйте HTTPS на доверенном прокси перед шлюзом.
 
-Для подключения внешних моделей в `.env` укажите `PLAYLY_MOCK_MODELS=false`, `PLAYLY_GENERATION_ENABLED=true`, `PLAYLY_RUNNER_URL` с путём `/build` и общий токен шлюза. Задайте `PLAYLY_VALIDATION_KEY` длиной от 32 байт для проверки отчётов в Core, настройки генератора `PLAYLY_LLM_*` и проверяющей модели `PLAYLY_JUDGE_*` из `.env.example`. Для `PLAYLY_JUDGE_MODEL` выберите модель с поддержкой `image_url` с JPEG в data URL через Chat Completions. Обновляйте образ runner, шлюз и AI-воркер совместно: ответ `/build` теперь содержит файлы и наблюдения браузера. Затем запустите `docker compose up -d --build`. Воркер инициализирует закреплённую версию политики и критериев в Langfuse при первом запуске. Серверные ключи для режимов задаются через окружение воркера. Для модерации и допуска пакета во всех режимах требуется настроенный визуальный проверяющий `PLAYLY_JUDGE_*`.
+Для подключения внешних моделей в `.env` укажите `PLAYLY_MOCK_MODELS=false`, `PLAYLY_GENERATION_ENABLED=true`, `PLAYLY_RUNNER_URL` с путём `/build` и общий токен шлюза. Задайте `PLAYLY_VALIDATION_KEY` длиной от 32 байт для проверки отчётов в Core и `PLAYLY_CLOUDRU_API_KEY` для GigaChat. Во всех режимах GigaChat проверяет запрос, исходники и скриншоты из runner. В «Экономе» он также генерирует игру. Обновляйте образ runner, шлюз и AI-воркер совместно. Затем запустите `docker compose up -d --build`. Воркер инициализирует закреплённую версию политики и критериев в Langfuse при первом запуске.
 
 | Режим | Модель | Настройка ключа |
 |---|---|---|
@@ -145,7 +145,7 @@ export PLAYLY_RUNNER_TOKEN="<случайный-секрет-длиной-от-3
 | Плюс | `anthropic/claude-opus-5.5` в RouterAI | `PLAYLY_LLM_API_KEY` |
 | Премиум | `anthropic/claude-fable-5.2` в RouterAI | `PLAYLY_LLM_API_KEY` |
 
-Для трёх режимов RouterAI используйте общий `PLAYLY_LLM_URL=https://routerai.ru/api/v1/chat/completions` и существующий `PLAYLY_LLM_API_KEY`. Модели выбираются по режиму автоматически. Если `PLAYLY_JUDGE_URL` также указывает на RouterAI, проверяющий может использовать этот же ключ при пустом `PLAYLY_JUDGE_API_KEY`. `PLAYLY_JUDGE_MODEL` задаёт модель проверки.
+Для генерации в Базовом режиме, «Плюсе» и «Премиуме» задайте `PLAYLY_LLM_URL=https://routerai.ru/api/v1/chat/completions` и `PLAYLY_LLM_API_KEY`. Модели генерации выбираются по режиму автоматически.
 
 PlayLy ждёт ответы генератора и модели проверки без ограничения по времени. Общего дедлайна генерации нет.
 

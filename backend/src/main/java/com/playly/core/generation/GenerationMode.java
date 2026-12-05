@@ -8,9 +8,9 @@ public enum GenerationMode {
     ECONOM, BASE, PLUS, PREMIUM;
 
     public boolean configured(Environment config) {
-        if (!present(config, "PLAYLY_JUDGE_CONFIGURED") && !present(config, "PLAYLY_JUDGE_URL")) return false;
+        if (!present(config, "PLAYLY_CLOUDRU_CONFIGURED") && !present(config, "PLAYLY_CLOUDRU_API_KEY")) return false;
         return switch (this) {
-            case ECONOM -> present(config, "PLAYLY_CLOUDRU_CONFIGURED") || present(config, "PLAYLY_CLOUDRU_API_KEY");
+            case ECONOM -> true;
             case BASE -> present(config, "PLAYLY_LEGACY_LLM_CONFIGURED") || present(config, "PLAYLY_LLM_URL");
             case PLUS, PREMIUM -> routerAi(config.getProperty("PLAYLY_LLM_URL", ""));
         };

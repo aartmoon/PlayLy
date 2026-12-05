@@ -46,14 +46,18 @@ final class MeteredModels {
 
     private MeteredModels() {}
 
-    static Map<Mode, Generator> configured(HttpClient http) throws IOException {
-        var models = new EnumMap<Mode, Generator>(Mode.class);
-        String cloud = env("PLAYLY_CLOUDRU_API_KEY");
-        if (!cloud.isBlank()) {
-            var client = new ChatCompletionsClient(http, URI.create("https://foundation-models.api.cloud.ru/v1/chat/completions"),
-                    "GigaChat/GigaChat-4-708B-A41", cloud);
-            models.put(Mode.ECONOM, gigachat(client));
+    static ChatCompletionsClient gigachatClient(HttpClient http) {
+        String key = env("PLAYLY_CLOUDRU_API_KEY");
+        if (key.isBlank()) {
+            throw new IllegalArgumentException("Set PLAYLY_CLOUDRU_API_KEY for game generation checks.");
         }
+        return new ChatCompletionsClient(http, URI.create("https://foundation-models.api.cloud.ru/v1/chat/completions"),
+                "GigaChat/GigaChat-4-708B-A41", key);
+    }
+
+    static Map<Mode, Generator> configured(HttpClient http, ChatCompletionsClient gigachat) throws IOException {
+        var models = new EnumMap<Mode, Generator>(Mode.class);
+        models.put(Mode.ECONOM, gigachat(gigachat));
 
         String endpoint = env("PLAYLY_LLM_URL");
         if (!endpoint.isBlank()) {

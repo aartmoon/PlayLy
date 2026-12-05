@@ -74,9 +74,6 @@ final class ChatCompletionsClient {
         }
         var reasoningEffort = System.getenv(prefix + "_REASONING_EFFORT");
         String apiKey = System.getenv().getOrDefault(prefix + "_API_KEY", "");
-        if (apiKey.isBlank() && prefix.equals("PLAYLY_JUDGE") && MeteredModels.isRouterAi(endpoint)) {
-            apiKey = System.getenv().getOrDefault("PLAYLY_LLM_API_KEY", "");
-        }
         return new ChatCompletionsClient(http, endpoint, model, apiKey,
                 responseFormatFromEnvironment(prefix, command, schemaResource),
                 reasoningEffort == null || reasoningEffort.isBlank() ? null : reasoningEffort,

@@ -81,8 +81,8 @@ public final class GenerationPipeline {
         this.rubric = rubric + "\nThe supplied PlayLy SDK and its offline sprite atlas are also permitted.";
         this.mockModels = mockModels;
         mockSource = mockModels ? resource("/game/mock-coin.txt") : null;
-        generators = mockModels ? Map.of() : MeteredModels.configured(http);
-        judge = mockModels ? null : ChatCompletionsClient.fromEnvironment(http, "validateGame", "/game/judge.schema.json", "PLAYLY_JUDGE");
+        judge = mockModels ? null : MeteredModels.gigachatClient(http);
+        generators = mockModels ? Map.of() : MeteredModels.configured(http, judge);
         runner = URI.create(System.getenv().getOrDefault("PLAYLY_RUNNER_URL", ""));
         runnerToken = System.getenv().getOrDefault("PLAYLY_RUNNER_TOKEN", "");
         if (runner.getHost() == null || runner.getUserInfo() != null || runner.getFragment() != null

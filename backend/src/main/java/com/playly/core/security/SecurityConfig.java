@@ -74,6 +74,7 @@ public class SecurityConfig {
                 .authorizeHttpRequests(routes -> routes
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",
                                 "/api/v1/auth/refresh", "/api/v1/auth/logout").permitAll()
+                        .requestMatchers(HttpMethod.PUT, "/api/v1/games/{gameId}/versions/{versionId}/play").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/api/v1/catalog/games",
                                 "/api/v1/games/{gameId}", "/api/v1/games/{gameId}/versions/{versionId}",
                                 "/api/v1/games/{gameId}/versions/{versionId}/package", "/api/v1/game-files").permitAll()

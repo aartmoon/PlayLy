@@ -40,7 +40,7 @@ class GenerationResultsTest {
         order.verify(repository).lockJob(job, game);
         order.verify(repository).recordEvent(event, job);
         order.verify(deadlines).expireJob(job);
-        order.verify(repository).saveVersion(game, job, reference.key(), json.writeValueAsString(manifest));
+        order.verify(repository).saveVersion(game, job, reference.key(), json.writeValueAsString(manifest), null);
     }
 
     @Test
@@ -62,7 +62,7 @@ class GenerationResultsTest {
         results.apply(result(Type.SUCCEEDED, new Reference("playly-games", "manifest.json"), null),
                 new Manifest("1.0", "1.0.0", null, List.of()), null);
 
-        verify(repository, never()).saveVersion(any(), any(), anyString(), anyString());
+        verify(repository, never()).saveVersion(any(), any(), anyString(), anyString(), nullable(Integer.class));
     }
 
     @Test
@@ -84,7 +84,7 @@ class GenerationResultsTest {
         results.apply(result(Type.FAILED, null, failure), null, failure);
 
         verify(repository).markFailed(job, failure);
-        verify(repository, never()).saveVersion(any(), any(), anyString(), anyString());
+        verify(repository, never()).saveVersion(any(), any(), anyString(), anyString(), nullable(Integer.class));
     }
 
     private void acceptEvent() {
@@ -95,10 +95,10 @@ class GenerationResultsTest {
     private void lockJob(OffsetDateTime finishedAt) {
         when(repository.lockGame(game)).thenReturn(true);
         when(repository.lockJob(job, game)).thenReturn(Optional.of(
-                new Target(game, "1.0", "1.0.0", now.plusMinutes(10), finishedAt, false)));
+                new Target(game, "1.0", "1.0.0", now.plusMinutes(10), finishedAt, false, false)));
     }
 
     private Result result(Type type, Reference reference, Failure failure) {
-        return new Result(event, 1, job, game, now.toInstant(), type, reference, failure);
+        return new Result(event, 1, job, game, now.toInstant(), type, reference, failure, null, null);
     }
 }

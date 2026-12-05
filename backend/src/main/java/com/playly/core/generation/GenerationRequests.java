@@ -27,6 +27,7 @@ class GenerationRequests {
         event.put("occurredAt", created.createdAt().toInstant().toString());
         event.put("deadlineAt", created.deadlineAt().toInstant().toString());
         event.put("prompt", created.prompt());
+        event.put("mode", created.mode());
         event.put("gameSpecVersion", gameSpecVersion);
         event.put("runtimeVersion", runtimeVersion);
         if (baseManifestKey != null) {

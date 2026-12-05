@@ -21,6 +21,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.util.UUID
@@ -34,7 +36,8 @@ class PlayLyViewModel @Inject constructor(
     private val mutableState = MutableStateFlow(AppState(appearance = settings.readAppearance()))
     val state = mutableState.asStateFlow()
 
-    private enum class Work { CATALOG, MY_GAMES, PROFILE, SUBMIT, POLL, DETAILS, PLAYER }
+    private enum class Work { CATALOG, MY_GAMES, PROFILE, SUBMIT, POLL, DETAILS, PLAYER, FAVORITES, WALLET, BONUS, PROMO }
+    private val walletLock = Mutex()
     private val jobs = mutableMapOf<Work, Job>()
 
     init {
@@ -56,6 +59,36 @@ class PlayLyViewModel @Inject constructor(
                 dispatch(Message.GameReady(command.request, files))
             }
             Command.CancelGameLoad -> jobs[Work.PLAYER]?.cancel()
+            is Command.RecordPlay -> viewModelScope.launch {
+                val (game, version) = command.request
+                try {
+                    dispatch(Message.PlayRecorded(game, network { repository.recordPlay(game, version) }))
+                } catch (_: IOException) {
+                    // Recording a play must not interrupt the game.
+                }
+            }
+            is Command.FetchFavorites -> runWork(Work.FAVORITES, Message::FavoritesFailed) {
+                val page = network { repository.favorites(command.cursor) }
+                dispatch(Message.FavoritesLoaded(command.cursor != null, page))
+            }
+            is Command.SetFavorite -> runWork(Work.DETAILS, { Message.DetailsFailed(command.game, it) }) {
+                dispatch(Message.FavoriteChanged(network { repository.favorite(command.game, command.saved) }))
+            }
+            is Command.FetchWallet -> runWork(
+                if (command.claim) Work.BONUS else Work.WALLET,
+                { Message.WalletFailed(command.owner, it) },
+            ) {
+                walletLock.withLock {
+                    val wallet = network { repository.wallet(command.claim) }
+                    dispatch(Message.WalletLoaded(command.owner, wallet))
+                }
+            }
+            is Command.RedeemPromo -> runWork(Work.PROMO, { Message.PromoFailed(command.owner, it) }) {
+                walletLock.withLock {
+                    val redemption = network { repository.redeemPromo(command.code) }
+                    dispatch(Message.PromoRedeemed(command.owner, redemption))
+                }
+            }
             is Command.StoreAppearance -> settings.writeAppearance(command.value)
             is Command.FetchFeed -> runWork(
                 if (command.mine) Work.MY_GAMES else Work.CATALOG,
@@ -80,7 +113,7 @@ class PlayLyViewModel @Inject constructor(
                 dispatch(Message.ProfileLoaded(network { repository.updateProfile(command.name) }))
             }
             Command.LogOut -> {
-                listOf(Work.MY_GAMES, Work.POLL, Work.SUBMIT, Work.DETAILS).forEach { jobs[it]?.cancel() }
+                listOf(Work.MY_GAMES, Work.POLL, Work.SUBMIT, Work.DETAILS, Work.FAVORITES, Work.WALLET, Work.BONUS, Work.PROMO).forEach { jobs[it]?.cancel() }
                 runWork(Work.PROFILE, Message::ProfileFailed) {
                     network { repository.signOut() }
                     dispatch(Message.ProfileLoaded(null))
@@ -91,9 +124,9 @@ class PlayLyViewModel @Inject constructor(
                 val gameId = editor.gameId ?: network { repository.createDraft(editor.title.trim(), "") }.id
                     .also { dispatch(Message.DraftCreated(it)) }
                 val generation = network {
-                    repository.submit(gameId, requireNotNull(editor.key), editor.prompt, editor.baseVersion)
+                    repository.submit(gameId, requireNotNull(editor.key), editor.prompt, editor.baseVersion, editor.mode)
                 }
-                val ticket = GenerationTicket(generation.id, gameId, editor.title, command.ownerId, editor.prompt, editor.baseVersion)
+                val ticket = GenerationTicket(generation.id, gameId, editor.title, command.ownerId, editor.prompt, editor.baseVersion, editor.mode)
                 settings.writeTicket(ticket)
                 dispatch(Message.Accepted(ticket, generation))
             }
@@ -164,8 +197,13 @@ class PlayLyViewModel @Inject constructor(
         is CoreError -> when (status) {
             400 -> R.string.invalid_input
             401 -> R.string.auth_required_or_invalid
-            404 -> R.string.not_found
-            409 -> if (code == "GENERATION_IN_PROGRESS") R.string.generation_already_running else R.string.conflict
+            402 -> R.string.insufficient_coins
+            404 -> if (code == "PROMO_INVALID") R.string.promo_invalid else R.string.not_found
+            409 -> when (code) {
+                "GENERATION_IN_PROGRESS" -> R.string.generation_already_running
+                "PROMO_ALREADY_REDEEMED" -> R.string.promo_already_redeemed
+                else -> R.string.conflict
+            }
             429 -> R.string.rate_limit
             else -> R.string.server_error
         }

@@ -1,0 +1,14 @@
+import Phaser from 'phaser'
+import { createGame } from './playly'
+class CoinGame extends Phaser.Scene {
+  create(): void {
+    const coin = this.add.circle(this.scale.width / 2, this.scale.height / 2, 40, COLOR).setInteractive()
+    const title = this.add.text(this.scale.width / 2, 70, 'Tap the coin').setOrigin(0.5)
+    coin.on('pointerdown', () => {
+      coin.setVisible(false)
+      title.setText('Coin collected! Tap here to replay').setInteractive()
+      title.once('pointerdown', () => this.scene.restart())
+    })
+  }
+}
+createGame({ audio: { noAudio: true }, scene: [CoinGame] })

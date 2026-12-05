@@ -36,9 +36,20 @@
       "type": "string",
       "enum": [
         "STARTED",
+        "PROGRESS",
         "SUCCEEDED",
         "FAILED"
       ]
+    },
+    "phase": {
+      "type": "string",
+      "enum": ["PREPARATION", "REQUEST_MODERATION", "GENERATION", "GAME_MODERATION", "SECURITY_REVIEW",
+        "REQUIREMENTS_REVIEW", "BUILD_AND_TEST", "FINAL_REVIEW", "STORAGE", "REPAIR"]
+    },
+    "coinsSpent": {
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 50
     },
     "manifest": {
       "$ref": "object-reference.json"
@@ -47,7 +58,20 @@
       "$ref": "generation-failure.json"
     }
   },
+  "dependencies": {
+    "coinsSpent": {
+      "properties": {"type": {"const": "SUCCEEDED"}}
+    },
+    "phase": {
+      "properties": {"type": {"const": "PROGRESS"}}
+    }
+  },
   "oneOf": [
+    {
+      "properties": {"type": {"const": "PROGRESS"}},
+      "required": ["phase"],
+      "not": {"anyOf": [{"required": ["manifest"]}, {"required": ["error"]}]}
+    },
     {
       "properties": {
         "type": {

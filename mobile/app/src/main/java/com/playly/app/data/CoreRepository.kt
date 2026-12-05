@@ -21,10 +21,32 @@ data class GameCardData(
     val description: String,
     val publication: Publication? = null,
     val rating: Rating,
+    val stats: PlayStats = PlayStats(),
+    val favorited: Boolean = false,
 ) {
     data class Author(val displayName: String)
     data class Publication(val versionId: UUID)
     data class Rating(val average: Double? = null, val count: Long)
+}
+
+data class PlayStats(val players: Long = 0, val favorites: Long = 0)
+data class CoinWallet(
+    val balance: Long,
+    val dailyBonusAvailable: Boolean,
+    val mockModels: Boolean = false,
+    val availableModes: List<ModelMode>? = null,
+)
+data class PromoRedemption(val wallet: CoinWallet, val coinsAdded: Long)
+enum class ModelMode { ECONOM, BASE, PLUS, PREMIUM }
+
+data class GenerationProgress(val steps: List<Step>, val remainingStages: Int) {
+    enum class Phase {
+        QUEUE, PREPARATION, REQUEST_MODERATION, GENERATION, GAME_MODERATION, SECURITY_REVIEW, REQUIREMENTS_REVIEW,
+        BUILD_AND_TEST, FINAL_REVIEW, STORAGE, PACKAGE_VERIFICATION, REPAIR,
+    }
+
+    enum class StepState { PENDING, ACTIVE, COMPLETED, FAILED, SKIPPED }
+    data class Step(val phase: Phase, val state: StepState, val elapsedSeconds: Long? = null)
 }
 
 data class Page<T>(val items: List<T>, val nextCursor: String? = null)
@@ -36,6 +58,10 @@ data class GenerationStatus(
     val status: Status,
     val resultVersionId: UUID? = null,
     val error: Failure? = null,
+    val mode: ModelMode = ModelMode.BASE,
+    val progress: GenerationProgress? = null,
+    val coinsReserved: Int = 0,
+    val coinsSpent: Int? = null,
 ) {
     enum class Status { QUEUED, RUNNING, SUCCEEDED, FAILED }
     data class Failure(val code: String)
@@ -59,6 +85,8 @@ class CoreRepository @Inject constructor(private val settings: LocalSettings) {
     private val versions = VersionsApi(endpoint, client)
     private val publications = PublicationsApi(endpoint, client)
     private val ratings = RatingsApi(endpoint, client)
+    private val favorites = FavoritesApi(endpoint, client)
+    private val wallets = WalletApi(endpoint, client)
 
     private val sessionLock = Any()
     private var session: AuthTokens? = null
@@ -79,11 +107,33 @@ class CoreRepository @Inject constructor(private val settings: LocalSettings) {
         sessionLoaded = true
     }
 
-    fun catalog(query: String, cursor: String?): Page<GameCardData> =
-        transport.data(catalog.listCatalogGamesRequestConfig(query.ifBlank { null }, cursor, 20))
+    fun catalog(query: String, cursor: String?): Page<GameCardData> = optionallyAuthorized { token ->
+        transport.data(catalog.listCatalogGamesRequestConfig(query.ifBlank { null }, cursor, 20), token)
+    }
+
+    fun favorites(cursor: String?): Page<GameCardData> =
+        authorized { transport.data(favorites.listFavoritesRequestConfig(cursor, 20), it) }
+
+    fun favorite(id: UUID, saved: Boolean): GameCardData = authorized {
+        val request = if (saved) favorites.addFavoriteRequestConfig(id) else favorites.removeFavoriteRequestConfig(id)
+        transport.data(request, it)
+    }
+
+    fun recordPlay(game: UUID, version: UUID): PlayStats = optionallyAuthorized { token ->
+        val installation = if (token == null) settings.installationId else null
+        transport.data(catalog.recordPlayRequestConfig(game, version, installation), token)
+    }
+
+    fun wallet(claim: Boolean): CoinWallet = authorized {
+        val request = if (claim) wallets.claimDailyBonusRequestConfig() else wallets.getWalletRequestConfig()
+        transport.data(request, it)
+    }
 
     fun myGames(cursor: String?): Page<GameCardData> =
         authorized { transport.data(games.listMyGamesRequestConfig(cursor, 20), it) }
+
+    fun redeemPromo(code: String): PromoRedemption =
+        authorized { transport.data(wallets.redeemPromoRequestConfig(PromoRequest(code)), it) }
 
     fun profile(): PlayerProfile? = if (synchronized(sessionLock) { session() != null }) {
         try {
@@ -149,13 +199,22 @@ class CoreRepository @Inject constructor(private val settings: LocalSettings) {
         authorized { transport.data<_, Rating>(ratings.rateGameRequestConfig(id, RateGameRequest(score)), it) }
     }
 
-    fun submit(id: UUID, key: UUID, prompt: String, base: UUID?): GenerationStatus =
+    fun submit(id: UUID, key: UUID, prompt: String, base: UUID?, mode: ModelMode): GenerationStatus =
         authorized { transport.data(
-            generations.createGenerationRequestConfig(id, key.toString(), GenerationRequest(prompt, base)), it,
+            generations.createGenerationRequestConfig(id, key.toString(), GenerationRequest(prompt, base, GenerationMode.valueOf(mode.name))), it,
         ) }
 
     fun status(id: UUID): GenerationStatus =
         authorized { transport.data(generations.getGenerationRequestConfig(id), it) }
+
+    private inline fun <T> optionallyAuthorized(operation: (String?) -> T): T {
+        if (synchronized(sessionLock) { session() == null }) return operation(null)
+        return try {
+            authorized { operation(it) }
+        } catch (error: CoreError) {
+            if (error.status == 401 && synchronized(sessionLock) { session() == null }) operation(null) else throw error
+        }
+    }
 
     private inline fun <T> authorized(operation: (String) -> T): T {
         val (original, version) = synchronized(sessionLock) {

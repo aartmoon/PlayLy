@@ -3,6 +3,7 @@ package com.playly.core.games;
 import com.playly.core.games.GameModels.Access;
 import com.playly.core.games.GameModels.Author;
 import com.playly.core.games.GameModels.Game;
+import com.playly.core.games.GameModels.GameStats;
 import com.playly.core.games.GameModels.Publication;
 import com.playly.core.games.GameModels.RatingSummary;
 import com.playly.core.web.ApiProblem;
@@ -15,12 +16,16 @@ import java.util.UUID;
 
 @Repository
 class GameRepository {
-    private static final String GAME_SELECT = """
-            SELECT g.*, u.display_name,
+    private static final String GAME_FIELDS = """
+            g.*, u.display_name,
                 (SELECT avg(r.score)::double precision FROM ratings r WHERE r.game_id = g.id) AS rating_average,
-                (SELECT count(*) FROM ratings r WHERE r.game_id = g.id) AS rating_count
-            FROM games g JOIN users u ON u.id = g.owner_id
+                (SELECT count(*) FROM ratings r WHERE r.game_id = g.id) AS rating_count,
+                (SELECT count(*) FROM game_players p WHERE p.game_id = g.id) AS player_count,
+                (SELECT count(*) FROM favorites f WHERE f.game_id = g.id) AS favorite_count,
+                EXISTS (SELECT 1 FROM favorites f WHERE f.game_id = g.id AND f.user_id = :viewer) AS favorited
             """;
+    private static final String GAME_FROM = " FROM games g JOIN users u ON u.id = g.owner_id";
+    private static final String GAME_SELECT = "SELECT " + GAME_FIELDS + GAME_FROM;
     private final JdbcClient db;
 
     GameRepository(JdbcClient db) {
@@ -39,23 +44,55 @@ class GameRepository {
         var statement = db.sql(GAME_SELECT + " WHERE g.owner_id = :owner"
                 + (position == null ? "" : " AND (g.updated_at, g.id) < (:time, :id)")
                 + " ORDER BY g.updated_at DESC, g.id DESC LIMIT :limit")
-                .param("owner", owner).param("limit", limit + 1);
+                .param("owner", owner).param("viewer", owner).param("limit", limit + 1);
         if (position != null) statement.param("time", position.time()).param("id", position.id());
         return Pages.page(statement.query(GameRepository::game).list(), limit, scope,
                 game -> game.updatedAt() + "/" + game.id());
     }
 
-    Pages.Page<Game> catalog(String search, String cursor, int limit) {
+    Pages.Page<Game> catalog(UUID viewer, String search, String cursor, int limit) {
         String scope = "catalog:" + (search == null ? "" : search);
         var position = Pages.position(cursor, scope);
         var statement = db.sql(GAME_SELECT + " WHERE g.published_version_id IS NOT NULL"
                 + (search == null ? "" : " AND (strpos(lower(g.title), lower(:q)) > 0 OR strpos(lower(g.description), lower(:q)) > 0)")
                 + (position == null ? "" : " AND (g.published_at, g.id) < (:time, :id)")
-                + " ORDER BY g.published_at DESC, g.id DESC LIMIT :limit").param("limit", limit + 1);
+                + " ORDER BY g.published_at DESC, g.id DESC LIMIT :limit")
+                .param("viewer", viewer, java.sql.Types.OTHER).param("limit", limit + 1);
         if (search != null) statement.param("q", search);
         if (position != null) statement.param("time", position.time()).param("id", position.id());
         return Pages.page(statement.query(GameRepository::game).list(), limit, scope,
                 game -> game.publication().publishedAt() + "/" + game.id());
+    }
+
+    Pages.Page<Game> favorites(UUID user, String cursor, int limit) {
+        String scope = "favorites:" + user;
+        var position = Pages.position(cursor, scope);
+        var statement = db.sql("SELECT f.saved_at, " + GAME_FIELDS + GAME_FROM
+                + " JOIN favorites f ON f.game_id = g.id AND f.user_id = :viewer WHERE g.published_version_id IS NOT NULL"
+                + (position == null ? "" : " AND (f.saved_at, g.id) < (:time, :id)")
+                + " ORDER BY f.saved_at DESC, g.id DESC LIMIT :limit")
+                .param("viewer", user).param("limit", limit + 1);
+        if (position != null) statement.param("time", position.time()).param("id", position.id());
+        record Saved(Game game, OffsetDateTime savedAt) {}
+        var page = Pages.page(statement.query((rs, row) -> new Saved(game(rs, row),
+                rs.getObject("saved_at", OffsetDateTime.class))).list(), limit, scope,
+                saved -> saved.savedAt() + "/" + saved.game().id());
+        return new Pages.Page<>(page.items().stream().map(Saved::game).toList(), page.nextCursor());
+    }
+
+    void addFavorite(UUID id, UUID user) {
+        db.sql("INSERT INTO favorites(game_id, user_id) VALUES (:id, :user) ON CONFLICT DO NOTHING")
+                .param("id", id).param("user", user).update();
+    }
+
+    void removeFavorite(UUID id, UUID user) {
+        db.sql("DELETE FROM favorites WHERE game_id = :id AND user_id = :user")
+                .param("id", id).param("user", user).update();
+    }
+
+    void recordPlay(UUID id, UUID player, boolean guest) {
+        db.sql("INSERT INTO game_players(game_id, player_id, guest) VALUES (:id, :player, :guest) ON CONFLICT DO NOTHING")
+                .param("id", id).param("player", player).param("guest", guest).update();
     }
 
     Access access(UUID game, boolean lock) {
@@ -71,6 +108,7 @@ class GameRepository {
         return new Game(id, owner, new Author(owner, rs.getString("display_name")),
                 rs.getString("title"), rs.getString("description"), published == null ? "DRAFT" : "PUBLISHED",
                 publication, new RatingSummary(rs.getObject("rating_average", Double.class), rs.getLong("rating_count")),
+                new GameStats(rs.getLong("player_count"), rs.getLong("favorite_count")), rs.getBoolean("favorited"),
                 rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class));
     }
 

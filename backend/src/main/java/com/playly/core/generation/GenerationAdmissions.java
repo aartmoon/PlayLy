@@ -2,6 +2,7 @@ package com.playly.core.generation;
 
 import com.playly.core.generation.GenerationModels.Generation;
 import com.playly.core.web.ApiProblem;
+import com.playly.core.wallet.Wallets;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
@@ -35,16 +36,17 @@ class GenerationAdmissions {
     }
 
     Generation insert(UUID id, UUID game, String key, String prompt, UUID baseVersion,
-                      String gameSpecVersion, String runtimeVersion, Duration deadline) {
+                      String gameSpecVersion, String runtimeVersion, Duration deadline, GenerationMode mode) {
         return db.sql("""
                 INSERT INTO generations(id, game_id, idempotency_key, prompt, base_version_id,
-                                        game_spec_version, runtime_version, status, deadline_at)
+                                        game_spec_version, runtime_version, status, deadline_at, mode, coins_reserved, usage_billing)
                 VALUES (:id, :game, :key, :prompt, :base, :schema, :runtime, 'QUEUED',
-                        clock_timestamp() + :deadline * interval '1 second')
-                RETURNING *, NULL::uuid AS result_version_id
+                        clock_timestamp() + :deadline * interval '1 second', :mode, :reserve, true)
+                RETURNING *, NULL::uuid AS result_version_id, ARRAY[]::text[] AS progress_times
                 """).param("id", id).param("game", game).param("key", key).param("prompt", prompt)
                 .param("base", baseVersion, Types.OTHER).param("schema", gameSpecVersion).param("runtime", runtimeVersion)
-                .param("deadline", deadline.toSeconds()).query(GenerationQueries::generation).single();
+                .param("deadline", deadline.toSeconds()).param("mode", mode.name())
+                .param("reserve", Wallets.RESERVATION).query(GenerationQueries::generation).single();
     }
 
     void enqueue(UUID id, String payload) {

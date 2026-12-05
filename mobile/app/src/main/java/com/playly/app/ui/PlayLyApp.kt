@@ -85,12 +85,13 @@ fun PlayLyApp(model: PlayLyViewModel) {
                             when (state.overlay) {
                                 Overlay.APPEARANCE -> AppearanceScreen(state.draftAppearance, send)
                                 Overlay.AUTH -> AuthScreen(state, send)
+                                Overlay.FAVORITES -> FavoritesScreen(state, send)
                                 Overlay.DETAILS -> state.details?.let { GameDetailsScreen(it, state.profile, send) }
                                 Overlay.PLAYER -> player?.let { PlayerScreen(it, gameFailed, { gameFailed = it }, send) }
                                 Overlay.GENERATION -> state.generation?.let { GenerationScreen(it, send) }
                                 null -> when (state.tab) {
                                     Tab.CATALOG -> CatalogScreen(state, send)
-                                    Tab.CREATE -> EditorScreen(state.editor, state.generation != null, send)
+                                    Tab.CREATE -> EditorScreen(state.editor, state.wallet, state.generation != null, send)
                                     Tab.GAMES -> MyGamesScreen(state, send)
                                     Tab.PROFILE -> ProfileScreen(state, send)
                                 }
@@ -118,6 +119,7 @@ private fun AppBar(overlay: Overlay?, send: (Message) -> Unit) {
         Overlay.PLAYER -> R.string.play
         Overlay.AUTH -> R.string.account
         Overlay.DETAILS -> R.string.game
+        Overlay.FAVORITES -> R.string.favorites
         Overlay.GENERATION -> R.string.generation_result
         null -> R.string.app_name
     }

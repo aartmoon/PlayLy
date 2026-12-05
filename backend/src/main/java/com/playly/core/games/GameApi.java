@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -44,10 +45,33 @@ class GameApi {
     }
 
     @GetMapping("/catalog/games")
-    Pages.Page<GameModels.Game> catalog(@RequestParam(required = false) @Size(min = 1, max = 200) String q,
+    Pages.Page<GameModels.Game> catalog(@AuthenticationPrincipal Jwt jwt, @RequestParam(required = false) @Size(min = 1, max = 200) String q,
                                         @RequestParam(required = false) @Size(min = 1, max = 2048) String cursor,
                                         @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit) {
-        return games.catalog(q, cursor, limit);
+        return games.catalog(userId(jwt), q, cursor, limit);
+    }
+
+    @GetMapping("/me/favorites")
+    Pages.Page<GameModels.Game> favorites(@AuthenticationPrincipal Jwt jwt,
+            @RequestParam(required = false) @Size(min = 1, max = 2048) String cursor,
+            @RequestParam(defaultValue = "20") @Min(1) @Max(100) int limit) {
+        return games.favorites(userId(jwt), cursor, limit);
+    }
+
+    @PutMapping("/games/{gameId}/favorite")
+    GameModels.Game addFavorite(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID gameId) {
+        return games.favorite(gameId, userId(jwt), true);
+    }
+
+    @DeleteMapping("/games/{gameId}/favorite")
+    GameModels.Game removeFavorite(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID gameId) {
+        return games.favorite(gameId, userId(jwt), false);
+    }
+
+    @PutMapping("/games/{gameId}/versions/{versionId}/play")
+    GameModels.GameStats recordPlay(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID gameId,
+            @PathVariable UUID versionId, @RequestHeader(name = "X-PlayLy-Installation", required = false) UUID installation) {
+        return games.recordPlay(gameId, versionId, userId(jwt), installation);
     }
 
     @PostMapping("/games")

@@ -37,6 +37,10 @@ final class ChatCompletionsClient {
         this(http, endpoint, model, apiKey, Duration.ofSeconds(DEFAULT_TIMEOUT_SECONDS), null, null, false);
     }
 
+    ChatCompletionsClient(HttpClient http, URI endpoint, String model, String apiKey, Duration timeout) {
+        this(http, endpoint, model, apiKey, timeout, null, null, false);
+    }
+
     private ChatCompletionsClient(HttpClient http, URI endpoint, String model, String apiKey,
                                   Duration requestTimeout, ResponseFormat responseFormat, String reasoningEffort, boolean localHttp) {
         var host = endpoint.getHost();
@@ -119,6 +123,17 @@ final class ChatCompletionsClient {
     }
 
     String complete(String instructions, String prompt, List<String> screenshots) throws IOException, InterruptedException {
+        return completeResponse(instructions, prompt, screenshots, null, null).text();
+    }
+
+    MeteredResponse completeMetered(String instructions, String prompt, int limit, boolean cloud)
+            throws IOException, InterruptedException {
+        return completeResponse(instructions, prompt, List.of(), cloud ? null : limit, cloud ? limit : null);
+    }
+
+    private MeteredResponse completeResponse(String instructions, String prompt, List<String> screenshots,
+                                             Integer maxTokens, Integer maxCompletionTokens)
+            throws IOException, InterruptedException {
         Object input = prompt;
         if (!screenshots.isEmpty()) {
             var parts = new java.util.ArrayList<ContentPart>();
@@ -129,7 +144,7 @@ final class ChatCompletionsClient {
             input = parts;
         }
         var payload = new Request(model, List.of(new Message("system", instructions), new Message("user", input)),
-                responseFormat, reasoningEffort);
+                responseFormat, reasoningEffort, maxTokens, maxCompletionTokens);
         var request = HttpRequest.newBuilder(endpoint)
                 .timeout(requestTimeout)
                 .header("Content-Type", "application/json")
@@ -155,7 +170,7 @@ final class ChatCompletionsClient {
         }
     }
 
-    private static String readContent(String body) throws IOException {
+    private static MeteredResponse readContent(String body) throws IOException {
         Completion completion;
         try {
             completion = JSON.fromJson(body, Completion.class);
@@ -176,18 +191,21 @@ final class ChatCompletionsClient {
                 || content.getAsString().isBlank()) {
             throw new IOException("Model API returned no response text.");
         }
-        return content.getAsString();
+        return new MeteredResponse(content.getAsString(), completion.usage());
     }
 
     private record Request(String model, List<Message> messages,
                            @SerializedName("response_format") ResponseFormat responseFormat,
-                           @SerializedName("reasoning_effort") String reasoningEffort) {}
+                           @SerializedName("reasoning_effort") String reasoningEffort,
+                           @SerializedName("max_tokens") Integer maxTokens,
+                           @SerializedName("max_completion_tokens") Integer maxCompletionTokens) {}
     private record ResponseFormat(String type, @SerializedName("json_schema") ResponseSchema schema) {}
     private record ResponseSchema(String name, boolean strict, JsonElement schema) {}
     private record Message(String role, Object content) {}
     private record ContentPart(String type, String text, @SerializedName("image_url") ImageUrl imageUrl) {}
     private record ImageUrl(String url) {}
-    private record Completion(List<Choice> choices) {}
+    record MeteredResponse(String text, com.google.gson.JsonObject usage) {}
+    private record Completion(List<Choice> choices, com.google.gson.JsonObject usage) {}
     private record Choice(@SerializedName("finish_reason") String finishReason, Reply message) {}
     private record Reply(JsonElement content, JsonElement refusal) {}
 }

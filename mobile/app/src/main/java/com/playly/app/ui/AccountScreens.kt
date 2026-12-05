@@ -5,6 +5,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Settings
@@ -19,10 +21,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.playly.app.R
 import com.playly.app.data.PlayerProfile
+import java.text.NumberFormat
 
 @Composable
 internal fun AuthScreen(state: AppState, send: (Message) -> Unit) {
@@ -83,6 +87,7 @@ internal fun ProfileScreen(state: AppState, send: (Message) -> Unit) {
                 actionLabel = R.string.sign_in.takeUnless { state.profileBusy },
             ) { send(Message.OpenAuth) }
         } else {
+            WalletPanel(state, send)
             var name by rememberSaveable(profile.id, profile.displayName) { mutableStateOf(profile.displayName) }
             Panel {
                 Row(
@@ -134,6 +139,54 @@ internal fun ProfileScreen(state: AppState, send: (Message) -> Unit) {
 }
 
 @Composable
+private fun WalletPanel(state: AppState, send: (Message) -> Unit) {
+    Panel {
+        SectionTitle(R.string.wallet)
+        state.wallet?.let { wallet ->
+            val balance = NumberFormat.getIntegerInstance().format(wallet.balance)
+            Text(stringResource(R.string.wallet_balance, balance), style = MaterialTheme.typography.headlineMedium)
+            Text(stringResource(R.string.coin_value), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (wallet.dailyBonusAvailable) {
+                FilledTonalButton(
+                    onClick = { send(Message.ClaimBonus) }, enabled = !state.walletBusy,
+                    modifier = Modifier.heightIn(min = Space.touch),
+                ) { Text(stringResource(R.string.claim_daily_bonus)) }
+            } else {
+                Text(stringResource(R.string.daily_bonus_claimed), style = MaterialTheme.typography.bodyMedium)
+            }
+        }
+        if (state.walletBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+        PromoEntry(state, send)
+        state.walletError?.let {
+            StatePanel(it, error = true, actionLabel = R.string.retry) { send(Message.ReloadWallet) }
+        }
+    }
+}
+
+@Composable
+private fun PromoEntry(state: AppState, send: (Message) -> Unit) {
+    var code by rememberSaveable(state.profile?.id) { mutableStateOf("") }
+    OutlinedTextField(
+        value = code, onValueChange = { code = it.take(64) },
+        modifier = Modifier.fillMaxWidth(), singleLine = true, enabled = !state.promoBusy,
+        label = { Text(stringResource(R.string.promo_code)) },
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, autoCorrectEnabled = false),
+        shape = MaterialTheme.shapes.medium,
+    )
+    OutlinedButton(
+        onClick = { send(Message.RedeemPromo(code)) },
+        enabled = code.isNotBlank() && !state.promoBusy,
+        modifier = Modifier.heightIn(min = Space.touch),
+    ) { Text(stringResource(R.string.promo_redeem)) }
+    if (state.promoBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    state.promoError?.let { ErrorText(it) }
+    state.promoAdded?.let {
+        Text(stringResource(R.string.promo_credited, NumberFormat.getIntegerInstance().format(it)),
+            color = MaterialTheme.colorScheme.secondary)
+    }
+}
+
+@Composable
 internal fun GameDetailsScreen(details: Details, profile: PlayerProfile?, send: (Message) -> Unit) {
     val game = details.game
     val owner = profile?.id == game.ownerId
@@ -150,13 +203,27 @@ internal fun GameDetailsScreen(details: Details, profile: PlayerProfile?, send: 
                 Text(game.title, Modifier.semantics { heading() }, style = MaterialTheme.typography.headlineLarge)
                 Text(game.author.displayName, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 game.rating.average?.let { RatingSummary(it, game.rating.count) }
+                if (game.publication != null) GameStatsLine(game.stats)
                 if (game.description.isNotBlank()) Text(game.description, style = MaterialTheme.typography.bodyLarge)
             }
         }
         game.publication?.let { publication ->
             item {
                 PrimaryButton(R.string.play, icon = Icons.Outlined.PlayArrow) {
-                    send(Message.Play(PlayRequest(game.id, publication.versionId)))
+                    send(Message.Play(PlayRequest(game.id, publication.versionId, published = true)))
+                }
+                OutlinedButton(
+                    onClick = { send(Message.ToggleFavorite) }, enabled = !details.busy,
+                    modifier = Modifier.fillMaxWidth().heightIn(min = Space.touch),
+                ) {
+                    val label = when {
+                        profile == null -> R.string.sign_in_to_favorite
+                        game.favorited -> R.string.remove_favorite
+                        else -> R.string.add_favorite
+                    }
+                    Icon(if (game.favorited) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder, null)
+                    Spacer(Modifier.width(Space.sm))
+                    Text(stringResource(label))
                 }
             }
         }
@@ -205,7 +272,9 @@ internal fun GameDetailsScreen(details: Details, profile: PlayerProfile?, send: 
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.sm)) {
                         FilledTonalButton(
-                            onClick = { send(Message.Play(PlayRequest(game.id, version.id))) },
+                            onClick = { send(Message.Play(PlayRequest(
+                                game.id, version.id, published = game.publication?.versionId == version.id,
+                            ))) },
                             modifier = Modifier.heightIn(min = Space.touch),
                         ) { Text(stringResource(R.string.play)) }
                         TextButton(

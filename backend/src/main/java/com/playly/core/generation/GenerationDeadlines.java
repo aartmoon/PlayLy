@@ -23,7 +23,12 @@ class GenerationDeadlines {
 
     @Scheduled(fixedDelay = 1000)
     void expire() {
-        db.sql(TIMEOUT).update();
+        var expired = db.sql("""
+                SELECT id FROM generations WHERE finished_at IS NULL AND deadline_at <= clock_timestamp()
+                ORDER BY deadline_at LIMIT 100
+                """).query(UUID.class).list();
+        // Each update settles one wallet, so the scheduler never holds multiple wallet locks.
+        expired.forEach(this::expireJob);
     }
 
     void expireGame(UUID game) {

@@ -7,6 +7,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Star
@@ -21,6 +23,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import com.playly.app.R
+import com.playly.app.data.PlayStats
 import java.text.NumberFormat
 
 @Composable
@@ -32,7 +35,19 @@ internal fun CatalogScreen(state: AppState, send: (Message) -> Unit) {
         contentPadding = ScreenPadding,
         verticalArrangement = Arrangement.spacedBy(Space.lg),
     ) {
-        item { Heading(R.string.catalog, R.string.catalog_subtitle) }
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
+                Heading(R.string.catalog, R.string.catalog_subtitle)
+                FilledTonalButton(
+                    onClick = { send(Message.OpenFavorites) },
+                    modifier = Modifier.heightIn(min = Space.touch),
+                ) {
+                    Icon(Icons.Outlined.FavoriteBorder, null, Modifier.size(Space.lg))
+                    Spacer(Modifier.width(Space.sm))
+                    Text(stringResource(R.string.favorites))
+                }
+            }
+        }
         item {
             val searchLabel = stringResource(R.string.search_games)
             TextField(
@@ -77,13 +92,13 @@ internal fun CatalogScreen(state: AppState, send: (Message) -> Unit) {
         }
         spotlight?.let { game ->
             item(key = game.id, contentType = "spotlight") {
-                GameCard(game.title, game.author.displayName, game.id.hashCode(), game.rating.average, game.rating.count) {
+                GameCard(game.title, game.author.displayName, game.id.hashCode(), game.rating.average, game.rating.count, stats = game.stats) {
                     send(Message.OpenGame(game))
                 }
             }
         }
         items(if (spotlight == null) feed.games else feed.games.drop(1), key = { it.id }, contentType = { "game" }) {
-            GameRow(it.title, it.author.displayName, it.id.hashCode(), it.rating.average, it.rating.count) {
+            GameRow(it.title, it.author.displayName, it.id.hashCode(), it.rating.average, it.rating.count, stats = it.stats) {
                 send(Message.OpenGame(it))
             }
         }
@@ -96,6 +111,42 @@ internal fun CatalogScreen(state: AppState, send: (Message) -> Unit) {
             item { GameCard(stringResource(R.string.demo_rooftops), null, 0) }
             item { GameRow(stringResource(R.string.demo_moon), null, 1) }
             item { GameRow(stringResource(R.string.demo_forest), null, 2) }
+        }
+    }
+}
+
+@Composable
+internal fun FavoritesScreen(state: AppState, send: (Message) -> Unit) {
+    val feed = state.favorites
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = ScreenPadding,
+        verticalArrangement = Arrangement.spacedBy(Space.md),
+    ) {
+        if (state.profile == null) {
+            item {
+                StatePanel(R.string.sign_in_to_favorite, Icons.Outlined.FavoriteBorder, actionLabel = R.string.sign_in) {
+                    send(Message.OpenFavorites)
+                }
+            }
+        }
+        items(feed.games, key = { it.id }) { game ->
+            GameRow(game.title, game.author.displayName, game.id.hashCode(), game.rating.average, game.rating.count,
+                stats = game.stats) { send(Message.OpenGame(game)) }
+        }
+        if (feed.loading) item { BusyState() }
+        feed.error?.let { error ->
+            item { StatePanel(error, error = true, actionLabel = R.string.retry) { send(Message.LoadFavorites()) } }
+        }
+        if (state.profile != null && !feed.loading && feed.error == null && feed.games.isEmpty()) {
+            item {
+                StatePanel(R.string.favorites_empty, Icons.Outlined.FavoriteBorder, actionLabel = R.string.catalog) {
+                    send(Message.Select(Tab.CATALOG))
+                }
+            }
+        }
+        if (feed.cursor != null && !feed.loading && feed.error == null) {
+            item { PrimaryButton(R.string.load_more) { send(Message.LoadFavorites(next = true)) } }
         }
     }
 }
@@ -152,6 +203,7 @@ internal fun GameCard(
     cover: Int,
     rating: Double? = null,
     ratingCount: Long = 0,
+    stats: PlayStats? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val shape = MaterialTheme.shapes.extraLarge
@@ -163,7 +215,7 @@ internal fun GameCard(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.md),
         ) {
-            GameCaption(title, byline, rating, ratingCount, Modifier.weight(1f), prominent = true)
+            GameCaption(title, byline, rating, ratingCount, Modifier.weight(1f), prominent = true, stats = stats)
             if (onClick != null) GameArrow()
         }
     }
@@ -178,6 +230,7 @@ private fun GameRow(
     cover: Int,
     rating: Double? = null,
     ratingCount: Long = 0,
+    stats: PlayStats? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
@@ -188,7 +241,7 @@ private fun GameRow(
             horizontalArrangement = Arrangement.spacedBy(Space.md),
         ) {
             CoverArt(cover, Modifier.size(width = Space.thumbnailWidth, height = Space.action).clip(MaterialTheme.shapes.small))
-            GameCaption(title, byline, rating, ratingCount, Modifier.weight(1f))
+            GameCaption(title, byline, rating, ratingCount, Modifier.weight(1f), stats = stats)
             if (onClick != null) Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.padding(end = Space.sm))
         }
     }
@@ -217,6 +270,7 @@ private fun GameCaption(
     ratingCount: Long,
     modifier: Modifier,
     prominent: Boolean = false,
+    stats: PlayStats? = null,
 ) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Text(
@@ -229,6 +283,7 @@ private fun GameCaption(
                 style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         if (rating != null) RatingSummary(rating, ratingCount)
+        stats?.let { GameStatsLine(it) }
     }
 }
 
@@ -239,5 +294,24 @@ internal fun RatingSummary(rating: Double, count: Long) {
         Icon(Icons.Outlined.Star, null, Modifier.size(Space.lg), tint = MaterialTheme.colorScheme.secondary)
         Text(stringResource(R.string.rating_value, number.format(rating), number.format(count)),
             style = MaterialTheme.typography.labelMedium)
+    }
+}
+
+@Composable
+internal fun GameStatsLine(stats: PlayStats) {
+    val number = NumberFormat.getIntegerInstance()
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(Space.md),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        listOf(
+            Icons.Outlined.PlayArrow to stringResource(R.string.game_players, number.format(stats.players)),
+            Icons.Outlined.FavoriteBorder to stringResource(R.string.game_favorites, number.format(stats.favorites)),
+        ).forEach { (icon, label) ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                Icon(icon, null, Modifier.size(Space.lg), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }

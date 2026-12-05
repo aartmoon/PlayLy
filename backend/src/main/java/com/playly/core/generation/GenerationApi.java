@@ -26,7 +26,7 @@ import static com.playly.core.security.CurrentUser.userId;
 @RestController
 @RequestMapping("/api/v1")
 class GenerationApi {
-    record Request(@NotBlank @Size(max = 10000) String prompt, UUID baseVersionId) {}
+    record Request(@NotBlank @Size(max = 10000) String prompt, UUID baseVersionId, GenerationMode mode) {}
 
     private final GenerationService generations;
     private final GenerationQueries queries;
@@ -39,7 +39,8 @@ class GenerationApi {
     @PostMapping("/games/{gameId}/generations")
     ResponseEntity<GenerationModels.Generation> create(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID gameId,
             @RequestHeader("Idempotency-Key") @Size(min = 1, max = 128) String key, @Valid @RequestBody Request body) {
-        var generation = generations.create(gameId, userId(jwt), key, body.prompt(), body.baseVersionId());
+        var generation = generations.create(gameId, userId(jwt), key, body.prompt(), body.baseVersionId(),
+                body.mode() == null ? GenerationMode.BASE : body.mode());
         return ResponseEntity.accepted().location(URI.create("/api/v1/generations/" + generation.id()))
                 .header("Retry-After", "3").body(generation);
     }

@@ -35,6 +35,10 @@
       "type": "string",
       "format": "date-time"
     },
+    "mode": {
+      "type": "string",
+      "enum": ["ECONOM", "BASE", "PLUS", "PREMIUM"]
+    },
     "prompt": {
       "type": "string"
     },

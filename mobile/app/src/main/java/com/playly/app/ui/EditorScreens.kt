@@ -6,6 +6,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -21,14 +23,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import com.playly.app.R
 import com.playly.app.data.GenerationStatus
+import com.playly.app.data.GenerationProgress
+import com.playly.app.data.ModelMode
+import com.playly.app.data.CoinWallet
+import java.text.NumberFormat
 import java.util.UUID
 
 @Composable
-internal fun EditorScreen(editor: Editor, hasGeneration: Boolean, send: (Message) -> Unit) {
+internal fun EditorScreen(editor: Editor, wallet: CoinWallet?, hasGeneration: Boolean, send: (Message) -> Unit) {
     Column(
         Modifier.fillMaxSize().padding(horizontal = Space.xl),
         verticalArrangement = Arrangement.spacedBy(Space.lg),
@@ -65,6 +72,7 @@ internal fun EditorScreen(editor: Editor, hasGeneration: Boolean, send: (Message
                     },
                 )
             }
+            ModePicker(editor, wallet, send)
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {
                 SectionTitle(R.string.prompt_examples)
                 listOf(R.string.prompt_space, R.string.prompt_city).forEach { example ->
@@ -90,12 +98,75 @@ internal fun EditorScreen(editor: Editor, hasGeneration: Boolean, send: (Message
         if (editor.sending) LinearProgressIndicator(Modifier.fillMaxWidth())
         PrimaryButton(
             if (editor.baseVersion == null) R.string.create_game else R.string.edit_game,
-            enabled = !editor.sending && editor.title.isNotBlank() && editor.prompt.isNotBlank(),
+            enabled = !editor.sending && editor.title.isNotBlank() && editor.prompt.isNotBlank() &&
+                (wallet?.availableModes?.contains(editor.mode) != false || editor.key != null || hasGeneration),
             icon = if (editor.baseVersion == null) Icons.Outlined.Add else null,
         ) { send(Message.Submit(UUID.randomUUID())) }
         Spacer(Modifier.height(Space.sm))
     }
 }
+
+@Composable
+private fun ModePicker(editor: Editor, wallet: CoinWallet?, send: (Message) -> Unit) {
+    Panel {
+        SectionTitle(R.string.generation_mode)
+        Text(stringResource(R.string.reserve_coins), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        wallet?.let {
+            Text(stringResource(R.string.wallet_balance, NumberFormat.getIntegerInstance().format(it.balance)),
+                style = MaterialTheme.typography.titleMedium)
+        }
+        Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            ModelMode.entries.forEach { mode ->
+                val selected = mode == editor.mode
+                val available = wallet?.availableModes?.contains(mode) != false
+                val enabled = !editor.sending && available
+                val choice = mode.presentation
+                Surface(
+                    modifier = Modifier.fillMaxWidth().selectable(
+                        selected = selected, enabled = enabled, role = Role.RadioButton,
+                        onClick = { send(Message.ChangeMode(mode)) },
+                    ),
+                    shape = MaterialTheme.shapes.medium,
+                    color = if (selected) MaterialTheme.colorScheme.secondaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerLow,
+                ) {
+                    Row(
+                        Modifier.padding(Space.md).heightIn(min = Space.touch),
+                        horizontalArrangement = Arrangement.spacedBy(Space.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        RadioButton(selected = selected, onClick = null, enabled = enabled)
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                            Text(stringResource(choice.title), style = MaterialTheme.typography.titleMedium)
+                            Text(stringResource(choice.model), style = MaterialTheme.typography.bodyMedium)
+                        }
+                        val price = when {
+                            !available -> stringResource(R.string.mode_unavailable)
+                            choice.mockCost == 0 -> stringResource(R.string.mode_free)
+                            wallet?.mockModels == true -> stringResource(R.string.mode_price, choice.mockCost)
+                            else -> stringResource(R.string.mode_metered)
+                        }
+                        Text(price, style = MaterialTheme.typography.labelLarge)
+                    }
+                }
+            }
+        }
+        if (wallet?.mockModels == true) {
+            Text(stringResource(R.string.mock_generation), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+private data class ModePresentation(val title: Int, val model: Int, val mockCost: Int)
+
+private val ModelMode.presentation: ModePresentation
+    get() = when (this) {
+        ModelMode.ECONOM -> ModePresentation(R.string.mode_econom, R.string.model_econom, 0)
+        ModelMode.BASE -> ModePresentation(R.string.mode_base, R.string.model_base, 10)
+        ModelMode.PLUS -> ModePresentation(R.string.mode_plus, R.string.model_plus, 25)
+        ModelMode.PREMIUM -> ModePresentation(R.string.mode_premium, R.string.model_premium, 40)
+    }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -113,7 +184,9 @@ internal fun GenerationScreen(generation: GenerationUi, send: (Message) -> Unit)
         ) { status ->
             val title = when (status) {
                 GenerationStatus.Status.QUEUED -> R.string.generation_queued
-                GenerationStatus.Status.RUNNING -> R.string.generation_running
+                GenerationStatus.Status.RUNNING -> generation.progress?.steps
+                    ?.firstOrNull { it.state == GenerationProgress.StepState.ACTIVE }?.phase?.label
+                    ?: R.string.generation_running
                 GenerationStatus.Status.SUCCEEDED -> R.string.generation_ready
                 GenerationStatus.Status.FAILED -> R.string.generation_failed
             }
@@ -154,16 +227,25 @@ internal fun GenerationScreen(generation: GenerationUi, send: (Message) -> Unit)
                 }
             }
         }
+        if (!ready && !failed) generation.progress?.let { ProgressPanel(it, terminal = false) }
+        if (generation.coinsReserved > 0) {
+            val spent = generation.coinsSpent
+            Text(
+                if (spent == null) stringResource(R.string.generation_reserved, generation.coinsReserved)
+                else stringResource(R.string.generation_settled, spent, generation.coinsReserved - spent),
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
         if (ready && generation.versionId != null) {
             val version = generation.versionId
             val play = { send(Message.Play(PlayRequest(generation.ticket.gameId, version))) }
+            PrimaryButton(R.string.play, icon = Icons.Outlined.PlayArrow, action = play)
             Box(Modifier.fillMaxWidth().aspectRatio(1.6f).clip(MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
                 CoverArt(generation.ticket.gameId.hashCode(), Modifier.matchParentSize())
                 FilledTonalIconButton(onClick = play, modifier = Modifier.size(Space.touch)) {
                     Icon(Icons.Outlined.PlayArrow, stringResource(R.string.play))
                 }
             }
-            PrimaryButton(R.string.play, icon = Icons.Outlined.PlayArrow, action = play)
             OutlinedButton(
                 onClick = { send(Message.EditVersion(generation.ticket.gameId, generation.ticket.title, version)) },
                 modifier = Modifier.fillMaxWidth().heightIn(min = Space.touch),
@@ -176,8 +258,69 @@ internal fun GenerationScreen(generation: GenerationUi, send: (Message) -> Unit)
             generation.error?.let { ErrorText(it) }
             if (!generation.polling) PrimaryButton(R.string.retry_status) { send(Message.RetryPolling) }
         }
+        if (ready || failed) generation.progress?.let { ProgressPanel(it, terminal = true) }
         TextButton(onClick = { send(Message.Select(Tab.GAMES)) }, modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = Space.touch)) {
             Text(stringResource(R.string.go_to_games), color = MaterialTheme.colorScheme.secondary)
         }
     }
 }
+
+@Composable
+private fun ProgressPanel(progress: GenerationProgress, terminal: Boolean) {
+    Panel {
+        SectionTitle(R.string.generation_stages)
+        if (!terminal) {
+            Text(stringResource(R.string.generation_remaining, progress.remainingStages),
+                style = MaterialTheme.typography.titleMedium)
+        }
+        val completed = progress.steps.count { it.state == GenerationProgress.StepState.COMPLETED }
+        LinearProgressIndicator(
+            progress = { completed.toFloat() / progress.steps.size.coerceAtLeast(1) },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        progress.steps.forEachIndexed { index, step ->
+            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            Column(Modifier.fillMaxWidth().padding(vertical = Space.xs), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                Text(stringResource(step.phase.label), style = MaterialTheme.typography.titleSmall)
+                val label = stringResource(step.state.label)
+                val duration = step.elapsedSeconds?.let { elapsed ->
+                    when {
+                        elapsed == 0L -> stringResource(R.string.stage_under_second)
+                        elapsed < 60 -> stringResource(R.string.stage_seconds, elapsed)
+                        else -> stringResource(R.string.stage_minutes, elapsed / 60, elapsed % 60)
+                    }
+                }
+                Text(
+                    duration?.let { stringResource(R.string.stage_with_duration, label, it) } ?: label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+private val GenerationProgress.StepState.label: Int
+    get() = when (this) {
+        GenerationProgress.StepState.PENDING -> R.string.stage_pending
+        GenerationProgress.StepState.ACTIVE -> R.string.stage_active
+        GenerationProgress.StepState.COMPLETED -> R.string.stage_completed
+        GenerationProgress.StepState.FAILED -> R.string.stage_failed
+        GenerationProgress.StepState.SKIPPED -> R.string.stage_skipped
+    }
+
+private val GenerationProgress.Phase.label: Int
+    get() = when (this) {
+        GenerationProgress.Phase.QUEUE -> R.string.phase_queue
+        GenerationProgress.Phase.PREPARATION -> R.string.phase_preparation
+        GenerationProgress.Phase.REQUEST_MODERATION -> R.string.phase_request_moderation
+        GenerationProgress.Phase.GENERATION -> R.string.phase_generation
+        GenerationProgress.Phase.GAME_MODERATION -> R.string.phase_game_moderation
+        GenerationProgress.Phase.SECURITY_REVIEW -> R.string.phase_security
+        GenerationProgress.Phase.REQUIREMENTS_REVIEW -> R.string.phase_requirements
+        GenerationProgress.Phase.BUILD_AND_TEST -> R.string.phase_build
+        GenerationProgress.Phase.FINAL_REVIEW -> R.string.phase_final
+        GenerationProgress.Phase.STORAGE -> R.string.phase_storage
+        GenerationProgress.Phase.REPAIR -> R.string.phase_repair
+        GenerationProgress.Phase.PACKAGE_VERIFICATION -> R.string.phase_package_verification
+    }

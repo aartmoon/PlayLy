@@ -4,6 +4,7 @@ import com.playly.core.web.Pages;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 
 import java.util.List;
 
@@ -17,9 +18,10 @@ class CoreApiTest {
     @Test
     void publicCatalogReturnsAContractPage() throws Exception {
         var games = mock(GameService.class);
-        when(games.catalog(null, null, 20)).thenReturn(new Pages.Page<>(List.of(), null));
+        when(games.catalog(null, null, null, 20)).thenReturn(new Pages.Page<>(List.of(), null));
 
-        MockMvcBuilders.standaloneSetup(new GameApi(games)).build()
+        MockMvcBuilders.standaloneSetup(new GameApi(games))
+                .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver()).build()
                 .perform(get("/api/v1/catalog/games"))
                 .andExpect(status().isOk())
                 .andExpect(content().json("""

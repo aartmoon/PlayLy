@@ -31,8 +31,29 @@ class GameService {
         return games.ownGames(owner, cursor, limit);
     }
 
-    Pages.Page<Game> catalog(String search, String cursor, int limit) {
-        return games.catalog(search, cursor, limit);
+    Pages.Page<Game> catalog(UUID viewer, String search, String cursor, int limit) {
+        return games.catalog(viewer, search, cursor, limit);
+    }
+
+    Pages.Page<Game> favorites(UUID user, String cursor, int limit) {
+        return games.favorites(user, cursor, limit);
+    }
+
+    @Transactional
+    Game favorite(UUID id, UUID user, boolean saved) {
+        access.requirePublished(id, true);
+        if (saved) games.addFavorite(id, user);
+        else games.removeFavorite(id, user);
+        return games.get(id, user);
+    }
+
+    @Transactional
+    GameModels.GameStats recordPlay(UUID id, UUID version, UUID user, UUID installation) {
+        var published = access.requirePublished(id, true).publishedVersionId();
+        if (!published.equals(version)) throw ApiProblem.missing();
+        if (user == null && installation == null) throw ApiProblem.badRequest();
+        games.recordPlay(id, user == null ? installation : user, user == null);
+        return games.get(id, user).stats();
     }
 
     @Transactional

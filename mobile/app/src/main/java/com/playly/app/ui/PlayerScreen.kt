@@ -38,7 +38,9 @@ internal fun PlayerScreen(player: PlayerUi, crashed: Boolean, setCrashed: (Boole
     val files = player.packageFiles
     var restart by remember(files) { mutableIntStateOf(0) }
     if (player.error == null && !crashed && files != null) {
-        key(files, restart) { GameWebView(files) { setCrashed(true) } }
+        key(files, restart) {
+            GameWebView(files, onStarted = { send(Message.GameStarted(player.request)) }, onError = { setCrashed(true) })
+        }
     } else {
         ScreenColumn {
             when {
@@ -58,7 +60,7 @@ internal fun PlayerScreen(player: PlayerUi, crashed: Boolean, setCrashed: (Boole
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun GameWebView(files: LocalGame, onError: () -> Unit) {
+private fun GameWebView(files: LocalGame, onStarted: () -> Unit, onError: () -> Unit) {
     val host = remember { "${UUID.randomUUID()}.playly.invalid" }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var webView by remember { mutableStateOf<WebView?>(null) }
@@ -95,7 +97,7 @@ private fun GameWebView(files: LocalGame, onError: () -> Unit) {
                 settings.javaScriptCanOpenWindowsAutomatically = false
                 settings.mediaPlaybackRequiresUserGesture = true
                 settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                webViewClient = LocalGameClient(host, files, onError)
+                webViewClient = LocalGameClient(host, files, onStarted, onError)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) watchRenderer(onError)
                 webView = this
                 doOnLayout { loadUrl("https://$host/index.html") }
@@ -118,8 +120,19 @@ private fun WebView.watchRenderer(onError: () -> Unit) {
 private class LocalGameClient(
     private val host: String,
     private val game: LocalGame,
+    private val onStarted: () -> Unit,
     private val onError: () -> Unit,
 ) : WebViewClient() {
+    private var started = false
+    private var mainFrameFailed = false
+
+    override fun onPageCommitVisible(view: WebView, url: String) {
+        if (!started && !mainFrameFailed && url == "https://$host/index.html") {
+            started = true
+            onStarted()
+        }
+    }
+
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) = true
 
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse {
@@ -143,11 +156,17 @@ private class LocalGameClient(
     }
 
     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-        if (request.isForMainFrame) onError()
+        if (request.isForMainFrame) {
+            mainFrameFailed = true
+            onError()
+        }
     }
 
     override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
-        if (request.isForMainFrame) onError()
+        if (request.isForMainFrame) {
+            mainFrameFailed = true
+            onError()
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.O)

@@ -56,6 +56,10 @@ tags:
     description: Общий каталог опубликованных игр
   - name: Ratings
     description: Оценки опубликованных игр
+  - name: Favorites
+    description: Избранное пользователя
+  - name: Wallet
+    description: Внутренние монеты и ежедневный бонус
 security:
   - bearerAuth: []
 paths:
@@ -220,6 +224,141 @@ paths:
           $ref: '#/components/responses/Unauthorized'
         default:
           $ref: '#/components/responses/UnexpectedError'
+  /me/wallet:
+    get:
+      tags: [Wallet]
+      operationId: getWallet
+      summary: Получить баланс и доступность ежедневного бонуса
+      responses:
+        '200':
+          description: Кошелёк пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Wallet'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /me/wallet/daily-bonus:
+    post:
+      tags: [Wallet]
+      operationId: claimDailyBonus
+      summary: Получить 10 монет один раз за календарные сутки UTC
+      responses:
+        '200':
+          description: Кошелёк после начисления или повтора
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Wallet'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /me/wallet/promo:
+    post:
+      tags: [Wallet]
+      operationId: redeemPromo
+      summary: Активировать промокод один раз на аккаунт
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PromoRequest'
+      responses:
+        '200':
+          description: Начисление и обновлённый кошелёк
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromoRedemption'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /me/favorites:
+    get:
+      tags: [Favorites]
+      operationId: listFavorites
+      summary: Список опубликованных игр из избранного
+      parameters:
+        - $ref: '#/components/parameters/Cursor'
+        - $ref: '#/components/parameters/Limit'
+      responses:
+        '200':
+          description: Страница избранного
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GamePage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /games/{gameId}/favorite:
+    parameters:
+      - $ref: '#/components/parameters/GameId'
+    put:
+      tags: [Favorites]
+      operationId: addFavorite
+      summary: Добавить опубликованную игру в избранное
+      responses:
+        '200':
+          description: Обновлённая карточка игры
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Game'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Favorites]
+      operationId: removeFavorite
+      summary: Удалить опубликованную игру из избранного
+      responses:
+        '200':
+          description: Обновлённая карточка игры
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Game'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /games/{gameId}/versions/{versionId}/play:
+    parameters:
+      - $ref: '#/components/parameters/GameId'
+      - $ref: '#/components/parameters/VersionId'
+    put:
+      tags: [Catalog]
+      operationId: recordPlay
+      summary: Учесть запуск опубликованной версии
+      description: Повторный запуск одним аккаунтом или одной гостевой установкой не увеличивает счётчик.
+      security:
+        - {}
+        - bearerAuth: []
+      parameters:
+        - name: X-PlayLy-Installation
+          in: header
+          required: false
+          description: Устойчивый UUID установки, обязательный для гостя
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Актуальная статистика игры
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GameStats'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /me/games:
     get:
       tags: [Games]
@@ -370,6 +509,8 @@ paths:
         результата; фактический deadlineAt возвращается в Generation.
         Таймаут завершает задание с GENERATION_TIMEOUT, поздний результат игнорируется.
         Неподдерживаемая механика даёт асинхронный FAILED с UNSUPPORTED_GAME_REQUEST.
+        Новое задание резервирует 50 монет. После успеха списывается стоимость по использованным токенам модели и возвращается остаток.
+        При ошибке или таймауте резерв возвращается полностью.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -411,6 +552,12 @@ paths:
           $ref: '#/components/responses/BadRequest'
         '401':
           $ref: '#/components/responses/Unauthorized'
+        '402':
+          description: Недостаточно монет для резерва (INSUFFICIENT_COINS)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
@@ -984,6 +1131,56 @@ components:
         createdAt:
           type: string
           format: date-time
+    Wallet:
+      type: object
+      required: [balance, dailyBonusAvailable, mockModels, availableModes]
+      description: Внутренние монеты. Ориентир стоимости одной монеты — 1 ₽ или около 1 цента США.
+      properties:
+        balance:
+          type: integer
+          format: int64
+          minimum: 0
+        dailyBonusAvailable:
+          type: boolean
+        mockModels:
+          type: boolean
+          description: Воркер использует локальные ответы моделей
+        availableModes:
+          type: array
+          items:
+            $ref: '#/components/schemas/GenerationMode'
+    PromoRequest:
+      type: object
+      required: [code]
+      properties:
+        code:
+          type: string
+          minLength: 1
+          maxLength: 64
+    PromoRedemption:
+      type: object
+      required: [wallet, coinsAdded]
+      properties:
+        wallet:
+          $ref: '#/components/schemas/Wallet'
+        coinsAdded:
+          type: integer
+          format: int64
+          minimum: 1
+    GameStats:
+      type: object
+      required: [players, favorites]
+      properties:
+        players:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Уникальные аккаунты и гостевые установки, запустившие опубликованную версию
+        favorites:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Число аккаунтов, у которых игра в избранном
     GameMetadata:
       type: object
       additionalProperties: false
@@ -1001,7 +1198,7 @@ components:
           example: Тетрис, в котором блоки рассыпаются в песок
     Game:
       type: object
-      required: [id, ownerId, author, title, description, status, publication, rating, createdAt, updatedAt]
+      required: [id, ownerId, author, title, description, status, publication, rating, stats, favorited, createdAt, updatedAt]
       oneOf:
         - properties:
             status:
@@ -1060,12 +1257,49 @@ components:
               format: date-time
         rating:
           $ref: '#/components/schemas/RatingSummary'
+        stats:
+          $ref: '#/components/schemas/GameStats'
+        favorited:
+          type: boolean
+          description: Сохранена ли игра текущим пользователем. Для гостя false.
         createdAt:
           type: string
           format: date-time
         updatedAt:
           type: string
           format: date-time
+    GenerationMode:
+      type: string
+      enum: [ECONOM, BASE, PLUS, PREMIUM]
+      description: Режимы используют GigaChat 4, DeepSeek Flash, Claude Opus и Claude Fable соответственно. В мок-режиме стоимость тестовая.
+    GenerationProgress:
+      type: object
+      required: [steps, remainingStages]
+      properties:
+        remainingStages:
+          type: integer
+          minimum: 0
+          description: Этапы, которые ещё предстоят, без текущего этапа
+        steps:
+          type: array
+          items:
+            $ref: '#/components/schemas/GenerationStep'
+    GenerationStep:
+      type: object
+      required: [phase, state]
+      properties:
+        phase:
+          type: string
+          enum: [QUEUE, PREPARATION, REQUEST_MODERATION, GENERATION, GAME_MODERATION, SECURITY_REVIEW, REQUIREMENTS_REVIEW, BUILD_AND_TEST, FINAL_REVIEW, STORAGE, PACKAGE_VERIFICATION, REPAIR]
+        state:
+          type: string
+          enum: [PENDING, ACTIVE, COMPLETED, FAILED, SKIPPED]
+        elapsedSeconds:
+          type: integer
+          format: int64
+          nullable: true
+          minimum: 0
+          description: Фактическое время этапа, для активного этапа на момент ответа
     GenerationRequest:
       type: object
       additionalProperties: false
@@ -1081,6 +1315,8 @@ components:
           type: string
           format: uuid
           description: Версия этой игры для изменения; при генерации с нуля поле отсутствует
+        mode:
+          $ref: '#/components/schemas/GenerationMode'
     Generation:
       oneOf:
         - allOf:
@@ -1117,7 +1353,7 @@ components:
                 required: [resultVersionId]
     GenerationBase:
       type: object
-      required: [id, gameId, prompt, status, deadlineAt, createdAt, updatedAt]
+      required: [id, gameId, prompt, status, deadlineAt, createdAt, updatedAt, mode, progress, coinsReserved]
       description: |
         resultVersionId обязателен только при SUCCEEDED; error — только при FAILED.
         При остальных статусах эти поля отсутствуют. baseVersionId присутствует
@@ -1140,6 +1376,18 @@ components:
         status:
           type: string
           enum: [QUEUED, RUNNING, SUCCEEDED, FAILED]
+        mode:
+          $ref: '#/components/schemas/GenerationMode'
+        progress:
+          $ref: '#/components/schemas/GenerationProgress'
+        coinsReserved:
+          type: integer
+          minimum: 0
+          description: Исходный резерв. У старых заданий до введения монет равен нулю.
+        coinsSpent:
+          type: integer
+          minimum: 0
+          description: Окончательное списание. До расчёта или для старых заданий поле отсутствует.
         deadlineAt:
           type: string
           format: date-time
@@ -1164,7 +1412,7 @@ components:
       properties:
         code:
           type: string
-          enum: [LLM_UNAVAILABLE, GENERATION_TIMEOUT, UNSUPPORTED_GAME_REQUEST, INVALID_GAME_SPEC, STORAGE_ERROR, INTERNAL_ERROR]
+          enum: [LLM_UNAVAILABLE, GENERATION_BUDGET_EXCEEDED, GENERATION_TIMEOUT, UNSUPPORTED_GAME_REQUEST, INVALID_GAME_SPEC, STORAGE_ERROR, INTERNAL_ERROR]
         message:
           type: string
           description: Безопасное описание для пользователя без секретов и внутренних трассировок

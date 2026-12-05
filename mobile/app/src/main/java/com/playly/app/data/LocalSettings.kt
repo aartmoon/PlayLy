@@ -35,6 +35,7 @@ data class GenerationTicket(
     val ownerId: UUID,
     val prompt: String = "",
     val baseVersion: UUID? = null,
+    val mode: ModelMode = ModelMode.BASE,
 )
 
 @Singleton
@@ -42,6 +43,13 @@ class LocalSettings @Inject constructor(context: Context) {
     private val preferences = context.getSharedPreferences("playly_settings", Context.MODE_PRIVATE)
     private val tokens = Serializer.moshi.adapter(AuthTokens::class.java)
     private val ticket = Serializer.moshi.adapter(GenerationTicket::class.java)
+
+    val installationId: UUID by lazy {
+        val stored = preferences.getString("installation_id", null)
+        stored?.let(UUID::fromString) ?: UUID.randomUUID().also {
+            check(preferences.edit().putString("installation_id", it.toString()).commit())
+        }
+    }
 
     fun readAppearance() = Appearance(
         mode = ThemeMode.entries.firstOrNull { it.name == preferences.getString("mode", null) } ?: ThemeMode.DARK,

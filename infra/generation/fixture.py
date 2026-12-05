@@ -11,21 +11,7 @@ import sys
 CREATE = "Create a cyan coin game with touch controls."
 EDIT = "Change the coin color to orange."
 DENY = "Fixture policy rejection."
-SOURCE = """import Phaser from 'phaser'
-import { createGame } from './playly'
-class CoinGame extends Phaser.Scene {
-  create(): void {
-    const coin = this.add.circle(this.scale.width / 2, this.scale.height / 2, 40, COLOR).setInteractive()
-    const title = this.add.text(this.scale.width / 2, 70, 'Tap the coin').setOrigin(0.5)
-    coin.on('pointerdown', () => {
-      coin.setVisible(false)
-      title.setText('Coin collected! Tap here to replay').setInteractive()
-      title.once('pointerdown', () => this.scene.restart())
-    })
-  }
-}
-createGame({ audio: { noAudio: true }, scene: [CoinGame] })
-"""
+SOURCE = (Path(__file__).resolve().parents[2] / "ai/src/main/resources/game/mock-coin.txt").read_text()
 
 
 def source(color):
@@ -36,9 +22,9 @@ SOURCES = {"cyan": source("0x49dbe8"), "orange": source("0xffa44a")}
 UNPLAYABLE = [{"path": "src/main.ts", "content": "import Phaser from 'phaser'"}]
 
 
-def prepare(directory):
+def prepare(directory, variants):
     directory.mkdir(parents=True, exist_ok=True)
-    for name, files in SOURCES.items():
+    for name, files in variants.items():
         result = subprocess.run(
             ["docker", "run", "--rm", "--pull=never", "-i", "--network=none", "--read-only",
              "--cap-drop=ALL", "--security-opt=no-new-privileges:true", "--cpus=1",
@@ -54,9 +40,9 @@ def prepare(directory):
         (directory / f"{name}.json").write_bytes(result.stdout)
 
 
-def serve(directory):
+def serve(directory, variants):
     token = os.environ["PLAYLY_RUNNER_TOKEN"]
-    artifacts = {color: (directory / f"{color}.json").read_bytes() for color in SOURCES}
+    artifacts = {color: (directory / f"{color}.json").read_bytes() for color in variants}
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def do_POST(self):
@@ -70,7 +56,7 @@ def serve(directory):
                     if self.headers.get("Authorization") != "Bearer " + token:
                         self.send_error(404)
                         return
-                    for color, files in SOURCES.items():
+                    for color, files in variants.items():
                         if payload == files:
                             self.send_json(artifacts[color])
                             return
@@ -109,8 +95,10 @@ def serve(directory):
                 else:
                     self.send_error(404)
                     return
-                self.send_json(json.dumps({"choices": [{"finish_reason": "stop",
-                                                        "message": {"content": json.dumps(response)}}]}).encode())
+                self.send_json(json.dumps({
+                    "choices": [{"finish_reason": "stop", "message": {"content": json.dumps(response)}}],
+                    "usage": {"prompt_tokens": 400, "prompt_cache_hit_tokens": 100, "completion_tokens": 300},
+                }).encode())
             except (ValueError, KeyError, TypeError):
                 self.send_error(400)
 
@@ -128,4 +116,5 @@ def serve(directory):
 
 if __name__ == "__main__":
     command, path = sys.argv[1:3]
-    {"prepare": prepare, "serve": serve}[command](Path(path))
+    variants = {**SOURCES, "violet": source("0xba91ff")} if "--all-modes" in sys.argv[3:] else SOURCES
+    {"prepare": prepare, "serve": serve}[command](Path(path), variants)

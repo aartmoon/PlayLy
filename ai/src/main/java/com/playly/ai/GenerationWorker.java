@@ -38,10 +38,10 @@ public final class GenerationWorker {
     private static final String RESULT = "game.generation.result";
     private record Request(UUID eventId, Integer schemaVersion, UUID generationId, UUID gameId, String prompt,
                            Instant deadlineAt, String gameSpecVersion, String runtimeVersion, UUID baseVersionId,
-                           GenerationStorage.Reference baseManifest) {}
+                           GenerationStorage.Reference baseManifest, GenerationPipeline.Mode mode) {}
     private record Error(String code, String message) {}
     private record Result(UUID eventId, int schemaVersion, UUID generationId, UUID gameId, String occurredAt,
-                          String type, GenerationStorage.Reference manifest, Error error) {}
+                          String type, GenerationStorage.Reference manifest, Error error, GenerationPipeline.Phase phase, Integer coinsSpent) {}
 
     private GenerationWorker() {}
 
@@ -58,15 +58,17 @@ public final class GenerationWorker {
                          .connectTimeout(Duration.ofSeconds(8)).build();
                  var storage = new GenerationStorage()) {
                 var langfuse = new LangfuseClient(http);
+                boolean mockModels = Boolean.parseBoolean(env("PLAYLY_MOCK_MODELS", "false"));
+                if (mockModels) System.out.println("PlayLy uses local model responses.");
                 var generation = new GenerationPipeline(http, tracer,
                         langfuse.pinnedPrompt("playly-" + GenerationPipeline.POLICY_VERSION, GenerationPipeline.policy()),
-                        langfuse.pinnedPrompt("playly-" + GenerationPipeline.RUBRIC_VERSION, GenerationPipeline.rubric()));
-                run(tracer, storage, generation, langfuse);
+                        langfuse.pinnedPrompt("playly-" + GenerationPipeline.RUBRIC_VERSION, GenerationPipeline.rubric()), mockModels);
+                run(tracer, storage, generation, langfuse, mockModels);
             }
         }
     }
 
-    private static void run(Tracer tracer, GenerationStorage storage, GenerationPipeline pipeline, LangfuseClient scores) {
+    private static void run(Tracer tracer, GenerationStorage storage, GenerationPipeline pipeline, LangfuseClient scores, boolean mockModels) {
         String broker = env("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092");
         var consumerConfig = Map.<String, Object>of(
                 "bootstrap.servers", broker, "group.id", "playly-ai", "group.protocol", "classic",
@@ -107,13 +109,23 @@ public final class GenerationWorker {
                             String result = storage.outcome(request.generationId());
                             if (result == null) {
                                 if (request.deadlineAt().isAfter(Instant.now())) {
-                                    send(producer, record.key(), JSON.toJson(result(request, "STARTED", null, null)));
+                                    send(producer, record.key(), JSON.toJson(result(request, "STARTED", null, null, null)));
                                 }
                                 int generationId = consumer.groupMetadata().generationId();
                                 inFlight.set(true);
                                 consumer.pause(consumer.assignment());
                                 try {
-                                    var completed = finish(request, tracer, storage, pipeline, scores, work, () -> {
+                                    GenerationPipeline.Progress progress = phase -> {
+                                        var update = new Result(UUID.randomUUID(), request.schemaVersion(), request.generationId(),
+                                                request.gameId(), Instant.now().toString(), "PROGRESS", null, null, phase, null);
+                                        try {
+                                            send(producer, record.key(), JSON.toJson(update));
+                                        } catch (ExecutionException | TimeoutException error) {
+                                            throw new ProgressDelivery(error);
+                                        }
+                                        if (mockModels) Thread.sleep(1200);
+                                    };
+                                    var completed = finish(request, tracer, storage, pipeline, scores, work, progress, () -> {
                                         consumer.poll(Duration.ZERO);
                                         if (consumer.groupMetadata().generationId() != generationId
                                                 || !consumer.assignment().contains(partition)) {
@@ -165,7 +177,8 @@ public final class GenerationWorker {
                 throw new IllegalArgumentException("Invalid generation job");
             }
             return new Request(dto.eventId(), dto.schemaVersion(), dto.generationId(), dto.gameId(), dto.prompt(),
-                    deadline, dto.gameSpecVersion(), dto.runtimeVersion(), dto.baseVersionId(), dto.baseManifest());
+                    deadline, dto.gameSpecVersion(), dto.runtimeVersion(), dto.baseVersionId(), dto.baseManifest(),
+                    dto.mode() == null ? GenerationPipeline.Mode.BASE : dto.mode());
         } catch (RuntimeException invalid) {
             System.err.println("Discarding invalid generation request at offset " + record.offset());
             return null;
@@ -174,10 +187,11 @@ public final class GenerationWorker {
 
     private record WireRequest(UUID eventId, Integer schemaVersion, UUID generationId, UUID gameId, String prompt,
                                String gameSpecVersion, String runtimeVersion, UUID baseVersionId,
-                               GenerationStorage.Reference baseManifest) {}
+                               GenerationStorage.Reference baseManifest, GenerationPipeline.Mode mode) {}
 
     private static Result finish(Request request, Tracer tracer, GenerationStorage storage, GenerationPipeline pipeline,
-                                 LangfuseClient scores, java.util.concurrent.ExecutorService work, Runnable poll)
+                                 LangfuseClient scores, java.util.concurrent.ExecutorService work,
+                                 GenerationPipeline.Progress progress, Runnable poll)
             throws InterruptedException {
         if (request.schemaVersion() != 2 || !"2.0".equals(request.gameSpecVersion()) || !"2.0.0".equals(request.runtimeVersion())) {
             return failure(request, "UNSUPPORTED_GAME_REQUEST");
@@ -188,13 +202,16 @@ public final class GenerationWorker {
             var span = tracer.spanBuilder("playly.generation")
                     .setAttribute("generationId", request.generationId().toString()).startSpan();
             try (var scope = span.makeCurrent()) {
+                progress.enter(GenerationPipeline.Phase.PREPARATION);
                 var base = request.baseManifest() == null ? null : storage.readBase(request.baseManifest());
-                var output = pipeline.generate(request.prompt(), base);
+                var result = pipeline.generate(request.prompt(), base, request.mode(), progress);
+                var output = result.build();
+                progress.enter(GenerationPipeline.Phase.STORAGE);
                 GenerationStorage.checkDeadline(request.deadlineAt());
                 scores.write(span.getSpanContext().getTraceId(), output.attemptId(), output.artifactSha256(), output.checks());
                 var manifest = storage.store(request.generationId(), output, span.getSpanContext().getTraceId(), request.deadlineAt());
                 GenerationStorage.checkDeadline(request.deadlineAt());
-                return result(request, "SUCCEEDED", manifest, null);
+                return result(request, "SUCCEEDED", manifest, null, result.coinsSpent());
             } catch (Exception error) {
                 span.setStatus(StatusCode.ERROR, error.getClass().getSimpleName());
                 throw error;
@@ -215,6 +232,7 @@ public final class GenerationWorker {
             return failure(request, "GENERATION_TIMEOUT");
         } catch (ExecutionException failed) {
             var cause = failed.getCause();
+            if (cause instanceof ProgressDelivery delivery) throw delivery;
             String code = !Instant.now().isBefore(request.deadlineAt()) ? "GENERATION_TIMEOUT" : switch (cause) {
                 case GenerationPipeline.Failure failure -> failure.code();
                 case software.amazon.awssdk.core.exception.SdkException ignored -> "STORAGE_ERROR";
@@ -230,13 +248,17 @@ public final class GenerationWorker {
     }
 
     private static Result failure(Request request, String code) {
-        return result(request, "FAILED", null, new Error(code, "Game generation failed"));
+        return result(request, "FAILED", null, new Error(code, "Game generation failed"), null);
     }
 
-    private static Result result(Request request, String type, GenerationStorage.Reference manifest, Error error) {
+    private static Result result(Request request, String type, GenerationStorage.Reference manifest, Error error, Integer coinsSpent) {
         var event = UUID.nameUUIDFromBytes((request.eventId() + ":" + type).getBytes(StandardCharsets.UTF_8));
         return new Result(event, request.schemaVersion(), request.generationId(), request.gameId(), Instant.now().toString(),
-                type, manifest, error);
+                type, manifest, error, null, coinsSpent);
+    }
+
+    private static final class ProgressDelivery extends RuntimeException {
+        ProgressDelivery(Exception cause) { super(cause); }
     }
 
     private static void send(KafkaProducer<String, String> producer, String key, String value)

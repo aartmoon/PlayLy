@@ -13,13 +13,19 @@ import org.springframework.transaction.annotation.Transactional;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
+import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Optional;
 import java.util.UUID;
 
 @Service
 class GenerationQueries {
     private static final String SELECT = """
-            SELECT gen.*, v.id AS result_version_id FROM generations gen
+            SELECT gen.*, v.id AS result_version_id,
+                ARRAY(SELECT (entry->>'phase') || ':' || (entry->>'time')
+                    FROM jsonb_array_elements(gen.stage_times) WITH ORDINALITY AS stages(entry, position)
+                    ORDER BY position) AS progress_times
+            FROM generations gen
             LEFT JOIN game_versions v ON v.generation_id = gen.id
             """;
     private final JdbcClient db;
@@ -52,12 +58,28 @@ class GenerationQueries {
 
     static Generation generation(ResultSet rs, int row) throws SQLException {
         String code = rs.getString("error_code");
+        var times = new ArrayList<GenerationProgress.Arrival>();
+        for (String entry : (String[]) rs.getArray("progress_times").getArray()) {
+            var fields = entry.split(":", 2);
+            times.add(new GenerationProgress.Arrival(GenerationProgress.Phase.valueOf(fields[0]),
+                    Instant.ofEpochMilli(Long.parseLong(fields[1]))));
+        }
+        var created = rs.getObject("created_at", OffsetDateTime.class);
+        var finished = rs.getObject("finished_at", OffsetDateTime.class);
+        String status = rs.getString("status");
+        if (times.isEmpty() && "RUNNING".equals(status) && rs.getInt("coins_reserved") == 0) {
+            times.add(new GenerationProgress.Arrival(GenerationProgress.Phase.GENERATION,
+                    rs.getObject("updated_at", OffsetDateTime.class).toInstant()));
+        }
+        var progress = GenerationProgress.calculate(times, created.toInstant(),
+                finished == null ? null : finished.toInstant(), Instant.now(), status);
         return new Generation(rs.getObject("id", UUID.class), rs.getObject("game_id", UUID.class), rs.getString("prompt"),
-                rs.getObject("base_version_id", UUID.class), rs.getString("status"),
+                rs.getObject("base_version_id", UUID.class), status,
                 rs.getObject("deadline_at", OffsetDateTime.class), rs.getObject("result_version_id", UUID.class),
                 code == null ? null : new Failure(code, rs.getString("error_message")),
-                rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class),
-                rs.getObject("finished_at", OffsetDateTime.class));
+                created, rs.getObject("updated_at", OffsetDateTime.class), finished,
+                GenerationMode.valueOf(rs.getString("mode")), rs.getInt("coins_reserved"),
+                rs.getObject("coins_spent", Integer.class), progress);
     }
 
     Optional<Generation> byKey(UUID game, String key) {

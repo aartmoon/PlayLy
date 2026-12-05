@@ -96,6 +96,33 @@ python3 -m http.server 4173 --bind 127.0.0.1 --directory ai/build/playly
 
 - [ ] Повторить сквозной прогон платформера с коротким описанием механики. Попытки через RouterAI получили HTTP 402, а успешный локальный запуск использовал промпт с рабочим Phaser-примером.
 
+### Локальная генерация без вызовов моделей
+
+При `PLAYLY_MOCK_MODELS=true` генератор и проверяющие модели возвращают локальные ответы. Эконом, Базовый, Плюс и Премиум возвращают варианты демоигры с монетой. Ввод пользователя служит для проверки формы и прохождения конвейера. Промпт `Fixture policy rejection.` имитирует отклонение на модерации. Для демоигры по-прежнему проверяются сборка, запуск в браузере и допуск пакета в Core.
+
+Для подготовки трёх проверенных пакетов используйте существующий runner. Контейнер фикстур подключается к внутренней сети Compose. В примере имя проекта Compose — `playly`.
+
+```sh
+docker build -t playly-game-runner -f game-template/runner/Dockerfile game-template
+fixtures=$(mktemp -d)
+python3 infra/generation/fixture.py prepare "$fixtures" --all-modes
+export PLAYLY_MOCK_MODELS=true PLAYLY_GENERATION_ENABLED=true
+export PLAYLY_RUNNER_TOKEN="$(openssl rand -hex 32)"
+export PLAYLY_VALIDATION_KEY="$(openssl rand -hex 32)"  # При первом запуске, затем используйте тот же ключ
+export PLAYLY_RUNNER_URL=http://playly-local-fixture:18091/build
+export PLAYLY_PUBLIC_API_URL=http://10.0.2.2:8080/api/v1
+docker compose up -d --build traefik core
+docker run -d --name playly-local-fixture --network playly_generation \
+  -e PLAYLY_RUNNER_TOKEN -e PLAYLY_FIXTURE_BIND=0.0.0.0 \
+  --mount "type=bind,src=$PWD/infra/generation/fixture.py,dst=/app/infra/generation/fixture.py,readonly" \
+  --mount "type=bind,src=$PWD/ai/src/main/resources/game/mock-coin.txt,dst=/app/ai/src/main/resources/game/mock-coin.txt,readonly" \
+  --mount "type=bind,src=$fixtures,dst=/fixtures,readonly" \
+  --entrypoint python3 playly-game-runner /app/infra/generation/fixture.py serve /fixtures --all-modes
+docker compose up -d --build
+```
+
+Android показывает текущий этап, фактическое время этапов и число оставшихся этапов из `GET /generations/{generationId}`. При исправлении конвейер повторяет нужные проверки и сохраняет время предыдущей попытки.
+
 ### Запуск генерации через Core
 
 На доверенном Linux-хосте с Docker и зарегистрированным рантаймом gVisor (`runsc`) или Kata (`kata` либо `kata-runtime`) соберите образ и запустите шлюз сборки.
@@ -110,7 +137,18 @@ export PLAYLY_RUNNER_TOKEN="<случайный-секрет-длиной-от-3
 
 Шлюз принимает только сборки с токеном и запускает контейнеры без сети и доступа к Docker-сокету. Он рассчитан на закрытую сеть. Для доступа через другую сеть используйте HTTPS на доверенном прокси перед шлюзом.
 
-В `.env` укажите `PLAYLY_GENERATION_ENABLED=true`, `PLAYLY_RUNNER_URL` с путём `/build` и общий токен шлюза. Задайте `PLAYLY_VALIDATION_KEY` длиной от 32 байт для проверки отчётов в Core, настройки генератора `PLAYLY_LLM_*` и проверяющей модели `PLAYLY_JUDGE_*` из `.env.example`. Для `PLAYLY_JUDGE_MODEL` выберите модель с поддержкой `image_url` с JPEG в data URL через Chat Completions. Обновляйте образ runner, шлюз и AI-воркер совместно: ответ `/build` теперь содержит файлы и наблюдения браузера. Затем запустите `docker compose up -d --build`. Воркер инициализирует закреплённую версию политики и критериев в Langfuse при первом запуске.
+Для подключения внешних моделей в `.env` укажите `PLAYLY_MOCK_MODELS=false`, `PLAYLY_GENERATION_ENABLED=true`, `PLAYLY_RUNNER_URL` с путём `/build` и общий токен шлюза. Задайте `PLAYLY_VALIDATION_KEY` длиной от 32 байт для проверки отчётов в Core, настройки генератора `PLAYLY_LLM_*` и проверяющей модели `PLAYLY_JUDGE_*` из `.env.example`. Для `PLAYLY_JUDGE_MODEL` выберите модель с поддержкой `image_url` с JPEG в data URL через Chat Completions. Обновляйте образ runner, шлюз и AI-воркер совместно: ответ `/build` теперь содержит файлы и наблюдения браузера. Затем запустите `docker compose up -d --build`. Воркер инициализирует закреплённую версию политики и критериев в Langfuse при первом запуске. Серверные ключи для режимов задаются через окружение воркера. Для модерации и допуска пакета во всех режимах требуется настроенный визуальный проверяющий `PLAYLY_JUDGE_*`.
+
+| Режим | Модель | Настройка ключа |
+|---|---|---|
+| Эконом | `GigaChat/GigaChat-4-708B-A41` в Cloud.ru | `PLAYLY_CLOUDRU_API_KEY` |
+| Базовый | `deepseek-flash` (V4.1 Flash 1017) | `PLAYLY_DEEPSEEK_API_KEY` |
+| Плюс | `claude-opus-5-5` | `PLAYLY_ANTHROPIC_API_KEY` |
+| Премиум | `claude-fable-5-2` | `PLAYLY_ANTHROPIC_API_KEY` |
+
+Генерация рассчитывает стоимость входных, выходных и кешированных токенов по `usage` каждого вызова выбранной модели. Итог округляется вверх один раз, по одному центу США на монету. Эконом списывает 0 монет при бесплатном тарифе Cloud.ru. Проверка игры оплачивается платформой. Сохраняется резерв 50 монет на задание, при ошибке он возвращается полностью. Для праздничных скидок DeepSeek укажите официальные нерабочие даты Китая в `PLAYLY_DEEPSEEK_OFF_PEAK_DATES` через запятую. В режиме заглушек действуют тестовые суммы 0, 10, 25 и 40 монет.
+
+Тестовый промокод `listly` даёт 1 000 000 монет один раз на аккаунт. Включите `PLAYLY_TEST_PROMOS_ENABLED=true` на локальном Core. Код вводится в кошельке в профиле.
 
 Для стандартного Android-эмулятора задайте `PLAYLY_PUBLIC_API_URL=http://10.0.2.2:8080/api/v1` и установите debug APK с тем же адресом Core. Android получает файлы игры через Core, который читает их из RustFS по внутренней сети.
 

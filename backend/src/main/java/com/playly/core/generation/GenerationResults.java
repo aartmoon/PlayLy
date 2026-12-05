@@ -29,11 +29,15 @@ class GenerationResults {
 
         if (event.type() == GenerationKafka.Type.STARTED) {
             results.markRunning(id);
+        } else if (event.type() == GenerationKafka.Type.PROGRESS) {
+            results.recordProgress(id, event.phase(), event.occurredAt());
         } else if (failure != null) {
             results.markFailed(id, failure);
+        } else if (current.get().usageBilling() && event.coinsSpent() == null) {
+            results.markFailed(id, new Failure("INTERNAL_ERROR", "Generation settlement is missing"));
         } else {
             if (manifest == null) throw new IllegalStateException("Successful result has no verified manifest");
-            results.saveVersion(event.gameId(), id, event.manifest().key(), json.writeValueAsString(manifest));
+            results.saveVersion(event.gameId(), id, event.manifest().key(), json.writeValueAsString(manifest), event.coinsSpent());
         }
     }
 }

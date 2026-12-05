@@ -113,6 +113,7 @@ jobs:
       - name: Exercise generation and publication
         env:
           PLAYLY_GENERATION_ENABLED: "true"
+          PLAYLY_MOCK_MODELS: "false"
           PLAYLY_RUNNER_TOKEN: ci-fixture-runner-token-for-playly
           PLAYLY_FIXTURE_BIND: "0.0.0.0"
           PLAYLY_RUNNER_URL: http://host.docker.internal:18091/build

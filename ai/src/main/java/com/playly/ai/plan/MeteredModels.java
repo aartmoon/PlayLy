@@ -16,6 +16,7 @@ import static com.playly.ai.plan.GenerationPipeline.Mode;
 final class MeteredModels {
     private static final String SCHEMA = "/game/files.schema.json";
     private static final String ROUTER_HOST = "routerai.ru";
+    private static final int GIGACHAT_COMPLETION_LIMIT = 64_000;
 
     // Rates only estimate an output limit. The router's billed cost determines settlement.
     enum RouterModel {
@@ -53,7 +54,7 @@ final class MeteredModels {
             var client = new ChatCompletionsClient(http, URI.create("https://foundation-models.api.cloud.ru/v1/chat/completions"),
                     "GigaChat/GigaChat-4-708B-A41", cloud, ChatCompletionsClient.timeoutFromEnvironment("PLAYLY_LLM"));
             models.put(Mode.ECONOM, (instructions, context, budget) -> {
-                var response = complete(client, instructions, context, budget, ModelBudget.CLOUD, true);
+                var response = client.completeMetered(instructions, context, GIGACHAT_COMPLETION_LIMIT, true);
                 budget.addChat(ModelBudget.CLOUD, response.usage());
                 return response.text();
             });
@@ -71,7 +72,7 @@ final class MeteredModels {
                         .collect(Collectors.toUnmodifiableSet());
                 models.put(Mode.BASE, (instructions, context, budget) -> {
                     var tariff = ModelBudget.deepSeek(Instant.now(), holidays);
-                    var response = complete(client, instructions, context, budget, tariff, false);
+                    var response = complete(client, instructions, context, budget, tariff);
                     budget.addChat(tariff, response.usage());
                     return response.text();
                 });
@@ -85,7 +86,7 @@ final class MeteredModels {
         for (var model : RouterModel.values()) {
             var client = router.forModel(model.id);
             models.put(model.mode, (instructions, context, budget) -> {
-                var response = complete(client, instructions, context, budget, model.estimate, false);
+                var response = complete(client, instructions, context, budget, model.estimate);
                 budget.addRouter(response.usage());
                 return response.text();
             });
@@ -98,9 +99,9 @@ final class MeteredModels {
     }
 
     private static ChatCompletionsClient.MeteredResponse complete(ChatCompletionsClient client, String instructions,
-            String context, ModelBudget budget, ModelBudget.Tariff tariff, boolean cloud)
+            String context, ModelBudget budget, ModelBudget.Tariff tariff)
             throws IOException, InterruptedException {
-        return client.completeMetered(instructions, context, budget.outputLimit(tariff, instructions, context), cloud);
+        return client.completeMetered(instructions, context, budget.outputLimit(tariff, instructions, context), false);
     }
 
     private static String env(String name) { return System.getenv().getOrDefault(name, ""); }

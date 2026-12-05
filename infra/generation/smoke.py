@@ -52,6 +52,7 @@ def generation(game, token, prompt, base=None, mode="BASE", cost=BASE_COST):
     accepted = call(path, "POST", data, token, key)
     assert accepted["mode"] == mode and accepted["coinsReserved"] == 50, accepted
     assert accepted["status"] == "QUEUED", accepted
+    assert accepted["deadlineAt"] == "9999-12-31T23:59:59Z", accepted
     assert accepted["progress"]["steps"][0]["phase"] == "QUEUE", accepted
     assert accepted["progress"]["remainingStages"] > 0, accepted
     assert call(path, "POST", data, token, key)["id"] == accepted["id"]

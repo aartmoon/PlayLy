@@ -27,7 +27,7 @@ class GameStorageTest {
         storage = new GameStorage("http://127.0.0.1:" + server.getAddress().getPort(),
                 "https://example.com/playly/api/v1", "test-jwt-secret-with-at-least-32-bytes",
                 "playly", "playly-local", "playly-games",
-                Duration.ofMinutes(5), Duration.ofHours(24), Duration.ofMinutes(10));
+                Duration.ofMinutes(5), Duration.ofHours(24));
     }
 
     @AfterEach

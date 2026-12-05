@@ -80,24 +80,23 @@ final class GenerationStorage implements AutoCloseable {
         return archive;
     }
 
-    Reference store(UUID id, GenerationPipeline.Build build, String traceId, Instant deadline) throws IOException {
+    Reference store(UUID id, GenerationPipeline.Build build, String traceId) throws IOException {
         String attempt = build.attemptId().toString();
         String prefix = "generations/" + id + "/" + attempt + "/";
         var assets = new ArrayList<StoredFile>();
-        var spec = file(prefix, "game.json", "public/game.json", build.files().get("game.json"), deadline);
+        var spec = file(prefix, "game.json", "public/game.json", build.files().get("game.json"));
         for (var entry : new java.util.TreeMap<>(build.files()).entrySet()) {
             if (!entry.getKey().equals("game.json")) {
-                assets.add(file(prefix, entry.getKey(), "public/" + entry.getKey(), entry.getValue(), deadline));
+                assets.add(file(prefix, entry.getKey(), "public/" + entry.getKey(), entry.getValue()));
             }
         }
-        var archive = file(prefix, "source.json", "private/source.json", build.sources(), deadline);
+        var archive = file(prefix, "source.json", "private/source.json", build.sources());
         var report = new Report(build.artifactSha256(), build.sourceSha256(), attempt, traceId,
                 Instant.now().toString(), GenerationPipeline.POLICY_VERSION, GenerationPipeline.RUBRIC_VERSION,
                 GenerationPipeline.TOOLCHAIN_VERSION, build.checks());
         byte[] reportBytes = jsonBytes(report);
-        var validation = file(prefix, "validation.json", "private/validation.json", reportBytes, deadline);
+        var validation = file(prefix, "validation.json", "private/validation.json", reportBytes);
         var manifest = new Manifest("2.0", "2.0.0", spec, List.copyOf(assets), archive, validation, sign(reportBytes));
-        checkDeadline(deadline);
         return put(prefix + "manifest.json", "application/json", jsonBytes(manifest), false);
     }
 
@@ -120,8 +119,7 @@ final class GenerationStorage implements AutoCloseable {
 
     private static String outcomeKey(UUID id) { return "generations/" + id + "/outcome/result.json"; }
 
-    private StoredFile file(String prefix, String path, String key, byte[] bytes, Instant deadline) throws IOException {
-        checkDeadline(deadline);
+    private StoredFile file(String prefix, String path, String key, byte[] bytes) throws IOException {
         var type = TYPES.get(path.substring(path.lastIndexOf('.') + 1));
         var reference = put(prefix + key, type, bytes, false);
         return new StoredFile(path, bucket, reference.key(), type, bytes.length, GenerationPipeline.sha256(bytes));
@@ -162,9 +160,6 @@ final class GenerationStorage implements AutoCloseable {
 
     static String env(String key, String fallback) { return System.getenv().getOrDefault(key, fallback); }
 
-    static void checkDeadline(Instant deadline) throws java.net.http.HttpTimeoutException {
-        if (!Instant.now().isBefore(deadline)) throw new java.net.http.HttpTimeoutException("Generation deadline expired");
-    }
 
     @Override
     public void close() { s3.close(); }

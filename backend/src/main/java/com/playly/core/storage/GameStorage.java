@@ -63,12 +63,11 @@ public class GameStorage {
                 @Value("${playly.storage.secret-key}") String secretKey,
                 @Value("${playly.storage.bucket}") String bucket,
                 @Value("${playly.storage.url-ttl}") Duration urlTtl,
-                @Value("${playly.storage.cleanup-grace}") Duration cleanupGrace,
-                @Value("${playly.generation.deadline}") Duration generationDeadline) {
+                @Value("${playly.storage.cleanup-grace}") Duration cleanupGrace) {
         this.bucket = bucket;
         this.links = new GameFileLinks(publicApiUrl, signingSecret);
         this.urlTtl = Math.toIntExact(urlTtl.toSeconds());
-        this.retentionSeconds = cleanupGrace.plus(urlTtl).plus(generationDeadline).toSeconds();
+        this.retentionSeconds = cleanupGrace.plus(urlTtl).toSeconds();
         var credentials = StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey));
         var s3 = S3Configuration.builder().pathStyleAccessEnabled(true)
                 .checksumValidationEnabled(false).build();

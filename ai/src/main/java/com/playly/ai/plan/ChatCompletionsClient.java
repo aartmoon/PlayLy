@@ -14,9 +14,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodySubscribers;
-import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.List;
 import java.util.Set;
 
@@ -26,28 +24,21 @@ final class ChatCompletionsClient {
     private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
     private static final int MAX_RESPONSE_BYTES = 512 * 1024;
     private static final int MAX_GENERATION_RESPONSE_BYTES = 8 * 1024 * 1024;
-    private static final int DEFAULT_GENERATION_TIMEOUT_SECONDS = 300;
-    private static final int DEFAULT_OTHER_TIMEOUT_SECONDS = 180;
     private static final Set<String> LOOPBACK_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]");
 
     private final HttpClient http;
     private final URI endpoint;
     private final String model;
     private final String apiKey;
-    private final Duration requestTimeout;
     private final ResponseFormat responseFormat;
     private final String reasoningEffort;
 
     ChatCompletionsClient(HttpClient http, URI endpoint, String model, String apiKey) {
-        this(http, endpoint, model, apiKey, Duration.ofSeconds(DEFAULT_GENERATION_TIMEOUT_SECONDS), null, null, false);
-    }
-
-    ChatCompletionsClient(HttpClient http, URI endpoint, String model, String apiKey, Duration timeout) {
-        this(http, endpoint, model, apiKey, timeout, null, null, false);
+        this(http, endpoint, model, apiKey, null, null, false);
     }
 
     private ChatCompletionsClient(HttpClient http, URI endpoint, String model, String apiKey,
-                                  Duration requestTimeout, ResponseFormat responseFormat, String reasoningEffort, boolean localHttp) {
+                                  ResponseFormat responseFormat, String reasoningEffort, boolean localHttp) {
         var host = endpoint.getHost();
         if (host == null || endpoint.getUserInfo() != null || endpoint.getFragment() != null
                 || !("https".equalsIgnoreCase(endpoint.getScheme())
@@ -58,7 +49,6 @@ final class ChatCompletionsClient {
         this.endpoint = endpoint;
         this.model = model;
         this.apiKey = apiKey;
-        this.requestTimeout = requestTimeout;
         this.responseFormat = responseFormat;
         this.reasoningEffort = reasoningEffort;
     }
@@ -87,7 +77,7 @@ final class ChatCompletionsClient {
         if (apiKey.isBlank() && prefix.equals("PLAYLY_JUDGE") && MeteredModels.isRouterAi(endpoint)) {
             apiKey = System.getenv().getOrDefault("PLAYLY_LLM_API_KEY", "");
         }
-        return new ChatCompletionsClient(http, endpoint, model, apiKey, timeoutFromEnvironment(prefix),
+        return new ChatCompletionsClient(http, endpoint, model, apiKey,
                 responseFormatFromEnvironment(prefix, command, schemaResource),
                 reasoningEffort == null || reasoningEffort.isBlank() ? null : reasoningEffort,
                 Boolean.parseBoolean(System.getenv(prefix + "_ALLOW_PRIVATE_HTTP")));
@@ -105,24 +95,6 @@ final class ChatCompletionsClient {
             var schema = JSON.fromJson(new InputStreamReader(stream, StandardCharsets.UTF_8), JsonElement.class);
             return new ResponseFormat("json_schema", new ResponseSchema(command, true, schema));
         }
-    }
-
-    static Duration timeoutFromEnvironment(String prefix) {
-        String setting = prefix + "_TIMEOUT_SECONDS";
-        var value = System.getenv(setting);
-        if (value == null || value.isBlank()) {
-            int defaults = prefix.equals("PLAYLY_LLM") ? DEFAULT_GENERATION_TIMEOUT_SECONDS : DEFAULT_OTHER_TIMEOUT_SECONDS;
-            return Duration.ofSeconds(defaults);
-        }
-        try {
-            int seconds = Integer.parseInt(value);
-            if (seconds > 0) {
-                return Duration.ofSeconds(seconds);
-            }
-        } catch (NumberFormatException ignored) {
-            // Report the configuration error without printing the environment value.
-        }
-        throw new IllegalArgumentException(setting + " must be a positive integer.");
     }
 
     private static String requiredEnv(String name, String command) {
@@ -161,7 +133,6 @@ final class ChatCompletionsClient {
         var payload = new Request(model, List.of(new Message("system", instructions), new Message("user", input)),
                 responseFormat, reasoningEffort, maxTokens, maxCompletionTokens);
         var request = HttpRequest.newBuilder(endpoint)
-                .timeout(requestTimeout)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(JSON.toJson(payload), StandardCharsets.UTF_8));
@@ -179,8 +150,6 @@ final class ChatCompletionsClient {
                 }
                 return BodySubscribers.limiting(BodySubscribers.ofString(StandardCharsets.UTF_8), responseLimit);
             });
-        } catch (HttpTimeoutException exception) {
-            throw new ModelResponseException("Model API request timed out.", exception);
         } catch (IOException exception) {
             throw new ModelResponseException("Model API response could not be read.", exception);
         }

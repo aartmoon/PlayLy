@@ -69,16 +69,12 @@ class GenerationKafka {
             String code = event.error().code();
             failure = new Failure(code, FAILURES.get(code));
         } else if (event.type() == Type.SUCCEEDED) {
-            if (target.expired()) {
-                generations.apply(event, null, null);
-                return;
-            }
             var progressId = UUID.nameUUIDFromBytes((event.eventId() + ":PACKAGE_VERIFICATION").getBytes(StandardCharsets.UTF_8));
             generations.apply(new Result(progressId, event.schemaVersion(), event.generationId(), event.gameId(),
                     Instant.now(), Type.PROGRESS, null, null, GenerationProgress.Phase.PACKAGE_VERIFICATION, null), null, null);
             try {
                 manifest = verifier.verify(event.generationId(), event.manifest(), target.gameSpecVersion(),
-                        target.runtimeVersion(), target.deadlineAt().toInstant());
+                        target.runtimeVersion());
             } catch (GameStorage.InvalidPackage error) {
                 failure = new Failure("INVALID_GAME_SPEC", FAILURES.get("INVALID_GAME_SPEC"));
             }

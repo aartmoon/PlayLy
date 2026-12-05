@@ -14,8 +14,8 @@ final class GenerationModels {
                       OffsetDateTime finishedAt, GenerationMode mode, int coinsReserved, Integer coinsSpent,
                       GenerationProgress.Progress progress) {}
 
-    record Target(UUID gameId, String gameSpecVersion, String runtimeVersion, OffsetDateTime deadlineAt,
-                  OffsetDateTime finishedAt, boolean expired, boolean usageBilling) {}
+    record Target(UUID gameId, String gameSpecVersion, String runtimeVersion, OffsetDateTime finishedAt,
+                  boolean usageBilling) {}
 
     private GenerationModels() {}
 }

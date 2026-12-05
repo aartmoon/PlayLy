@@ -51,7 +51,7 @@ final class MeteredModels {
         String cloud = env("PLAYLY_CLOUDRU_API_KEY");
         if (!cloud.isBlank()) {
             var client = new ChatCompletionsClient(http, URI.create("https://foundation-models.api.cloud.ru/v1/chat/completions"),
-                    "GigaChat/GigaChat-4-708B-A41", cloud, ChatCompletionsClient.timeoutFromEnvironment("PLAYLY_LLM"));
+                    "GigaChat/GigaChat-4-708B-A41", cloud);
             models.put(Mode.ECONOM, gigachat(client));
         }
 

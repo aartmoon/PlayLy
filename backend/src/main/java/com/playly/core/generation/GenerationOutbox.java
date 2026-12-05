@@ -8,7 +8,6 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
@@ -18,7 +17,7 @@ import java.util.concurrent.TimeoutException;
 @Component
 @ConditionalOnProperty(name = "playly.kafka.enabled", matchIfMissing = true)
 class GenerationOutbox {
-    private record Pending(UUID generationId, String payload, OffsetDateTime deadlineAt, OffsetDateTime finishedAt) {}
+    private record Pending(UUID generationId, String payload, OffsetDateTime finishedAt) {}
 
     private final JdbcClient db;
     private final TransactionTemplate transaction;
@@ -39,7 +38,7 @@ class GenerationOutbox {
 
     private boolean publishOne() {
         var pending = db.sql("""
-                SELECT o.generation_id, o.payload, gen.deadline_at, gen.finished_at
+                SELECT o.generation_id, o.payload, gen.finished_at
                 FROM generation_outbox o JOIN generations gen ON gen.id = o.generation_id
                 WHERE o.available_at <= clock_timestamp()
                 ORDER BY o.available_at, o.generation_id LIMIT 1 FOR UPDATE OF o SKIP LOCKED
@@ -47,7 +46,7 @@ class GenerationOutbox {
         if (pending == null) return false;
 
         UUID id = pending.generationId();
-        if (pending.finishedAt() == null && Instant.now().isBefore(pending.deadlineAt().toInstant())) {
+        if (pending.finishedAt() == null) {
             try {
                 kafka.send(GenerationKafka.REQUEST, id.toString(), pending.payload()).get(12, TimeUnit.SECONDS);
             } catch (InterruptedException error) {

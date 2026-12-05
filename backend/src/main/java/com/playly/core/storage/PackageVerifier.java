@@ -10,7 +10,6 @@ import tools.jackson.core.JacksonException;
 import tools.jackson.databind.ObjectMapper;
 
 import java.security.MessageDigest;
-import java.time.Instant;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.UUID;
@@ -36,7 +35,7 @@ public class PackageVerifier {
         this.web = web;
     }
 
-    public Manifest verify(UUID generation, Reference reference, String schema, String runtime, Instant deadline) {
+    public Manifest verify(UUID generation, Reference reference, String schema, String runtime) {
         String prefix = attemptPrefix(generation, reference);
         Manifest manifest;
         try (var input = storage.open(reference.key())) {
@@ -72,12 +71,12 @@ public class PackageVerifier {
         }
         if (manifest.gameSpec().sizeBytes() > MAX_SPEC_SIZE) throw new InvalidPackage();
         if ("2.0".equals(schema)) {
-            web.check(manifest, prefix, files, deadline);
+            web.check(manifest, prefix, files);
         } else {
-            verifyFile(manifest.gameSpec(), true, deadline);
+            verifyFile(manifest.gameSpec(), true);
         }
         for (var file : manifest.assets()) {
-            verifyFile(file, false, deadline);
+            verifyFile(file, false);
         }
         return manifest;
     }
@@ -93,7 +92,7 @@ public class PackageVerifier {
         return root + tail[0] + "/";
     }
 
-    private void verifyFile(StoredFile file, boolean gameSpec, Instant deadline) {
+    private void verifyFile(StoredFile file, boolean gameSpec) {
         try (var input = storage.open(file.key())) {
             var digest = MessageDigest.getInstance("SHA-256");
             if (gameSpec) {
@@ -108,7 +107,7 @@ public class PackageVerifier {
                 int read;
                 while ((read = input.read(buffer)) != -1) {
                     size += read;
-                    if (size > file.sizeBytes() || !Instant.now().isBefore(deadline)) throw new InvalidPackage();
+                    if (size > file.sizeBytes()) throw new InvalidPackage();
                     digest.update(buffer, 0, read);
                 }
                 if (size != file.sizeBytes()) throw new InvalidPackage();

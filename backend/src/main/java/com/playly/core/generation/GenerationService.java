@@ -10,7 +10,6 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Duration;
 import java.util.Objects;
 import java.util.UUID;
 
@@ -19,29 +18,24 @@ class GenerationService {
     private final GenerationAdmissions admissions;
     private final Wallets wallets;
     private final GenerationQueries queries;
-    private final GenerationDeadlines deadlines;
     private final GenerationRequests requests;
     private final GameAccess games;
     private final VersionService versions;
-    private final Duration deadline;
     private final int userLimit;
     private final String gameSpecVersion;
     private final String runtimeVersion;
 
-    GenerationService(GenerationAdmissions admissions, GenerationQueries queries, GenerationDeadlines deadlines, Wallets wallets,
+    GenerationService(GenerationAdmissions admissions, GenerationQueries queries, Wallets wallets,
                       GenerationRequests requests, GameAccess games, VersionService versions,
-                      @Value("${playly.generation.deadline}") Duration deadline,
                       @Value("${playly.generation.active-per-user}") int userLimit,
                       @Value("${playly.generation.game-spec-version}") String gameSpecVersion,
                       @Value("${playly.generation.runtime-version}") String runtimeVersion) {
         this.admissions = admissions;
         this.wallets = wallets;
         this.queries = queries;
-        this.deadlines = deadlines;
         this.requests = requests;
         this.games = games;
         this.versions = versions;
-        this.deadline = deadline;
         this.userLimit = userLimit;
         this.gameSpecVersion = gameSpecVersion;
         this.runtimeVersion = runtimeVersion;
@@ -52,7 +46,6 @@ class GenerationService {
         // Serialize admissions per owner, then take the game lock.
         admissions.lockUser(owner);
         games.requireOwner(game, owner, true);
-        deadlines.expireGame(game);
 
         var existing = queries.byKey(game, key);
         if (existing.isPresent()) {
@@ -73,7 +66,7 @@ class GenerationService {
                 ? versions.editableManifestKey(game, baseVersion) : versions.baseManifestKey(game, baseVersion);
         wallets.reserve(owner);
         UUID id = UUID.randomUUID();
-        var created = admissions.insert(id, game, key, prompt, baseVersion, gameSpecVersion, runtimeVersion, deadline, mode);
+        var created = admissions.insert(id, game, key, prompt, baseVersion, gameSpecVersion, runtimeVersion, mode);
         admissions.enqueue(id, requests.encode(created, gameSpecVersion, runtimeVersion, baseKey));
         return created;
     }

@@ -16,7 +16,6 @@ import static com.playly.ai.plan.GenerationPipeline.Mode;
 final class MeteredModels {
     private static final String SCHEMA = "/game/files.schema.json";
     private static final String ROUTER_HOST = "routerai.ru";
-    private static final int GIGACHAT_COMPLETION_LIMIT = 64_000;
 
     // Rates only estimate an output limit. The router's billed cost determines settlement.
     enum RouterModel {
@@ -92,7 +91,7 @@ final class MeteredModels {
 
     static Generator gigachat(ChatCompletionsClient client) {
         return (instructions, context, budget) ->
-                client.completeMetered(instructions, context, GIGACHAT_COMPLETION_LIMIT, true).text();
+                client.completeMetered(instructions, context, ChatCompletionsClient.GENERATION_COMPLETION_LIMIT, true).text();
     }
 
     static boolean isRouterAi(URI endpoint) {

@@ -21,8 +21,11 @@ import java.util.List;
 import java.util.Set;
 
 final class ChatCompletionsClient {
+    static final int GENERATION_COMPLETION_LIMIT = 256_000;
+
     private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
     private static final int MAX_RESPONSE_BYTES = 512 * 1024;
+    private static final int MAX_GENERATION_RESPONSE_BYTES = 8 * 1024 * 1024;
     private static final int DEFAULT_GENERATION_TIMEOUT_SECONDS = 300;
     private static final int DEFAULT_OTHER_TIMEOUT_SECONDS = 180;
     private static final Set<String> LOOPBACK_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]");
@@ -167,12 +170,14 @@ final class ChatCompletionsClient {
         }
 
         HttpResponse<String> response;
+        int responseLimit = maxTokens != null || maxCompletionTokens != null
+                ? MAX_GENERATION_RESPONSE_BYTES : MAX_RESPONSE_BYTES;
         try {
             response = http.send(request.build(), info -> {
                 if (info.statusCode() < 200 || info.statusCode() >= 300) {
                     return BodySubscribers.replacing("");
                 }
-                return BodySubscribers.limiting(BodySubscribers.ofString(StandardCharsets.UTF_8), MAX_RESPONSE_BYTES);
+                return BodySubscribers.limiting(BodySubscribers.ofString(StandardCharsets.UTF_8), responseLimit);
             });
         } catch (HttpTimeoutException exception) {
             throw new ModelResponseException("Model API request timed out.", exception);

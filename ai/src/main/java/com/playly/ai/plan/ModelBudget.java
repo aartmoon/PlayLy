@@ -15,7 +15,6 @@ import java.util.Set;
 final class ModelBudget {
     private static final int FRACTION_DIGITS = 7;
     private static final BigDecimal MAX_COINS = BigDecimal.valueOf(50);
-    private static final int MAX_OUTPUT = 8192;
 
     private static final Tariff DEEPSEEK_PEAK = new Tariff(300, 6, 1200);
     private static final Tariff DEEPSEEK_OFF_PEAK = new Tariff(150, 3, 600);
@@ -35,14 +34,14 @@ final class ModelBudget {
     }
 
     int outputLimit(Tariff tariff, String instructions, String context) throws IOException {
-        if (tariff.output() == 0) return MAX_OUTPUT;
+        if (tariff.output() == 0) return ChatCompletionsClient.GENERATION_COMPLETION_LIMIT;
         long inputBytes = (long) instructions.getBytes(StandardCharsets.UTF_8).length
                 + context.getBytes(StandardCharsets.UTF_8).length + 1024;
         long available = MAX_COINS.subtract(cost).movePointRight(FRACTION_DIGITS).longValue()
                 - inputBytes * tariff.input();
         long limit = available / tariff.output();
         if (limit <= 0) throw new Exhausted();
-        return (int) Math.min(MAX_OUTPUT, limit);
+        return (int) Math.min(ChatCompletionsClient.GENERATION_COMPLETION_LIMIT, limit);
     }
 
     void addChat(Tariff tariff, JsonObject usage) throws IOException {

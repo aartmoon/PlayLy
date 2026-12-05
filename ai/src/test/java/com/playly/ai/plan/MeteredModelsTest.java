@@ -38,7 +38,7 @@ class MeteredModelsTest {
             var budget = new ModelBudget();
             assertEquals("{}", model.complete("Return JSON", "{}", budget));
             assertEquals(0, budget.coins());
-            assertEquals(64_000, JsonParser.parseString(requestBody.get()).getAsJsonObject()
+            assertEquals(256_000, JsonParser.parseString(requestBody.get()).getAsJsonObject()
                     .get("max_completion_tokens").getAsInt());
         } finally {
             server.stop(0);
@@ -48,12 +48,15 @@ class MeteredModelsTest {
     @Test
     void allPaidModesUseOneRouterAndItsReportedCost() throws Exception {
         var requests = new ArrayList<String>();
+        var limits = new ArrayList<Integer>();
         var headers = new ArrayList<String>();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/api/v1/chat/completions", exchange -> {
             try (exchange) {
                 String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-                requests.add(JsonParser.parseString(body).getAsJsonObject().get("model").getAsString());
+                var request = JsonParser.parseString(body).getAsJsonObject();
+                requests.add(request.get("model").getAsString());
+                limits.add(request.get("max_tokens").getAsInt());
                 headers.add(exchange.getRequestHeaders().getFirst("Authorization"));
                 byte[] answer = """
                         {"choices":[{"finish_reason":"stop","message":{"content":"{}"}}],
@@ -74,6 +77,7 @@ class MeteredModelsTest {
             }
             assertEquals(List.of("deepseek/deepseek-v4.1-flash-1017", "anthropic/claude-opus-5.5",
                     "anthropic/claude-fable-5.2"), requests);
+            assertEquals(List.of(256_000, 21_536, 10_903), limits);
             assertEquals(List.of("Bearer router-fixture", "Bearer router-fixture", "Bearer router-fixture"), headers);
         } finally {
             server.stop(0);

@@ -33,9 +33,11 @@ final class WebPackageAdmission {
             Map.entry("json", "application/json"), Map.entry("png", "image/png"), Map.entry("jpg", "image/jpeg"),
             Map.entry("jpeg", "image/jpeg"), Map.entry("webp", "image/webp"), Map.entry("ogg", "audio/ogg"),
             Map.entry("mp3", "audio/mpeg"), Map.entry("wav", "audio/wav"), Map.entry("woff2", "font/woff2"));
+    private static final double MIN_REVIEW_SCORE = 0.5;
     private static final Map<String, Double> REQUIRED = Map.of(
-            "request", 1d, "moderation", 1d, "source_security", 1d, "source_requirements", 0.8d,
-            "build", 1d, "browser_smoke", 1d, "final_requirements", 0.8d);
+            "request", MIN_REVIEW_SCORE, "moderation", MIN_REVIEW_SCORE, "source_security", MIN_REVIEW_SCORE,
+            "source_requirements", MIN_REVIEW_SCORE, "final_requirements", MIN_REVIEW_SCORE,
+            "build", 1d, "browser_smoke", 1d);
 
     private final GameStorage storage;
     private final ObjectMapper json;

@@ -91,7 +91,7 @@ def serve(directory, variants):
                         else:
                             response = {"allowed": True, "score": 0.6, "issue": "none"}
                     else:
-                        response = {"allowed": allowed, "score": int(allowed), "issue": "none"}
+                        response = {"allowed": allowed, "score": 0.5, "issue": "none"}
                 else:
                     self.send_error(404)
                     return

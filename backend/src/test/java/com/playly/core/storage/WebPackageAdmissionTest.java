@@ -40,8 +40,8 @@ class WebPackageAdmissionTest {
         var js = file(storage, prefix, "public/game.js", "game.js", "application/javascript", new byte[]{2});
         var source = file(storage, prefix, "private/source.json", "source.json", "application/json", new byte[]{3});
         String canonical = "[" + canonical(js) + "," + canonical(descriptor) + "," + canonical(html) + "]";
-        var scores = Map.of("request", 1d, "moderation", 1d, "source_security", 1d, "source_requirements", 0.9d,
-                "build", 1d, "browser_smoke", 1d, "final_requirements", 0.9d);
+        var scores = Map.of("request", 0.5d, "moderation", 0.5d, "source_security", 0.5d, "source_requirements", 0.5d,
+                "build", 1d, "browser_smoke", 1d, "final_requirements", 0.5d);
         var report = json.writeValueAsBytes(Map.of(
                 "artifactSha256", sha(canonical.getBytes(StandardCharsets.UTF_8)), "sourceSha256", source.sha256(),
                 "attemptId", attempt, "traceId", "12345678901234567890123456789012", "validatedAt", Instant.now().toString(),

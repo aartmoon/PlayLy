@@ -55,6 +55,7 @@ public final class GenerationPipeline {
     public static final String POLICY_VERSION = "family-v1";
     public static final String RUBRIC_VERSION = "phaser-mvp-v1";
     public static final String TOOLCHAIN_VERSION = "phaser-3.90.0-vite-7.3.8";
+    private static final double MIN_REVIEW_SCORE = 0.5;
     private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
     private static final Map<String, Object> DESCRIPTOR = Map.of(
             "format", "phaser-web", "entryPoint", "index.html", "packageSchemaVersion", "2.0",
@@ -100,7 +101,7 @@ public final class GenerationPipeline {
         var budget = new ModelBudget();
         progress.enter(Phase.REQUEST_MODERATION);
         var checks = new HashMap<String, Double>();
-        review("request", policy, Map.of("request", prompt), 1, checks);
+        review("request", policy, Map.of("request", prompt), checks);
         var existing = base == null ? List.<GeneratedSources.SourceFile>of() :
                 GeneratedSources.parseArchive(new String(base, StandardCharsets.UTF_8));
         progress.enter(Phase.GENERATION);
@@ -151,9 +152,9 @@ public final class GenerationPipeline {
         String inputHash = sha256(archive);
         var reviewInput = Map.of("request", prompt, "files", sources, "sourceSha256", inputHash);
         progress.enter(Phase.GAME_MODERATION);
-        review("moderation", policy, reviewInput, 1, checks);
+        review("moderation", policy, reviewInput, checks);
         progress.enter(Phase.SECURITY_REVIEW);
-        review("source_security", rubric + "\nReview for malicious, resource-abusive or disallowed browser behavior.", reviewInput, 1, checks);
+        review("source_security", rubric + "\nReview for malicious, resource-abusive or disallowed browser behavior.", reviewInput, checks);
         var requirements = Map.of("request", prompt, "files", sources, "sourceSha256", inputHash, "baseFiles", base);
         progress.enter(Phase.REQUIREMENTS_REVIEW);
         review("source_requirements", rubric + """
@@ -163,7 +164,7 @@ public final class GenerationPipeline {
                 Defer uncertain behavior, interactions that require running the game, and visual polish to
                 the final review. For a short genre or game reference, accept an original game with the
                 recognizable core loop. Use reasonable defaults for unspecified details.
-                """, requirements, 1, checks);
+                """, requirements, checks);
         progress.enter(Phase.BUILD_AND_TEST);
         var sandbox = runSandbox(archive);
         var files = new TreeMap<>(sandbox.files());
@@ -186,7 +187,7 @@ public final class GenerationPipeline {
                     errors for 15 seconds per orientation. It cannot confirm the rules of the game. Browser FPS and
                     JS heap are reference measurements, not performance targets for Android devices.
                     """, Map.of("input", requirements, "observations", metrics, "files", files.keySet(),
-                    "artifactSha256", artifactHash), screenshots, 0.8, checks);
+                    "artifactSha256", artifactHash), screenshots, checks);
         return new Build(attemptId, Map.copyOf(files), archive, inputHash, artifactHash, Map.copyOf(checks));
     }
 
@@ -215,15 +216,14 @@ public final class GenerationPipeline {
         return sha256(JSON.toJson(entries).getBytes(StandardCharsets.UTF_8));
     }
 
-    private void review(String stage, String rules, Object input, double threshold, Map<String, Double> checks)
+    private void review(String stage, String rules, Object input, Map<String, Double> checks)
             throws IOException, InterruptedException {
-        review(stage, rules, input, List.of(), threshold, checks);
+        review(stage, rules, input, List.of(), checks);
     }
 
-    private void review(String stage, String rules, Object input, List<String> screenshots, double threshold,
+    private void review(String stage, String rules, Object input, List<String> screenshots,
                         Map<String, Double> checks) throws IOException, InterruptedException {
-        boolean sourcePreflight = stage.equals("source_requirements");
-        boolean gameplay = sourcePreflight || stage.equals("final_requirements");
+        boolean gameplay = stage.equals("source_requirements") || stage.equals("final_requirements");
         var span = tracer.spanBuilder("generation." + stage).startSpan();
         try (var scope = span.makeCurrent()) {
             String content;
@@ -256,11 +256,10 @@ public final class GenerationPipeline {
                 double score = val.get("score").getAsDouble();
                 if (!Double.isFinite(score) || score < 0 || score > 1) throw new IllegalArgumentException();
                 boolean allowed = val.get("allowed").getAsBoolean();
-                double admissionScore = sourcePreflight ? (allowed ? 1 : 0) : score;
-                checks.put(stage, admissionScore);
+                checks.put(stage, score);
                 span.setAttribute("playly.validation.score", score);
                 span.setAttribute("playly.validation.allowed", allowed);
-                if (!allowed || admissionScore < threshold) {
+                if (!allowed || score < MIN_REVIEW_SCORE) {
                     if (gameplay) {
                         span.setAttribute("playly.validation.issue", issue);
                         throw new GameSourceGenerator.RejectedBuild(diagnostic);

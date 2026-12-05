@@ -65,16 +65,24 @@ final class ChatCompletionsClient {
 
     static ChatCompletionsClient fromEnvironment(HttpClient http, String command, String schemaResource, String prefix)
             throws IOException {
+        return fromEnvironment(http, command, schemaResource, prefix, requiredEnv(prefix + "_MODEL", command));
+    }
+
+    static ChatCompletionsClient fromEnvironment(HttpClient http, String command, String schemaResource,
+                                                 String prefix, String model) throws IOException {
         var url = requiredEnv(prefix + "_URL", command);
         URI endpoint;
         try {
             endpoint = URI.create(url);
         } catch (IllegalArgumentException exception) {
-            throw new IllegalArgumentException("PLAYLY_LLM_URL is not a valid URL.");
+            throw new IllegalArgumentException(prefix + "_URL is not a valid URL.");
         }
         var reasoningEffort = System.getenv(prefix + "_REASONING_EFFORT");
-        return new ChatCompletionsClient(http, endpoint, requiredEnv(prefix + "_MODEL", command),
-                System.getenv().getOrDefault(prefix + "_API_KEY", ""), timeoutFromEnvironment(prefix),
+        String apiKey = System.getenv().getOrDefault(prefix + "_API_KEY", "");
+        if (apiKey.isBlank() && prefix.equals("PLAYLY_JUDGE") && MeteredModels.isRouterAi(endpoint)) {
+            apiKey = System.getenv().getOrDefault("PLAYLY_LLM_API_KEY", "");
+        }
+        return new ChatCompletionsClient(http, endpoint, model, apiKey, timeoutFromEnvironment(prefix),
                 responseFormatFromEnvironment(prefix, command, schemaResource),
                 reasoningEffort == null || reasoningEffort.isBlank() ? null : reasoningEffort,
                 Boolean.parseBoolean(System.getenv(prefix + "_ALLOW_PRIVATE_HTTP")));

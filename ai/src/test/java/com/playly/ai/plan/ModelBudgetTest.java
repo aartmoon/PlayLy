@@ -14,16 +14,12 @@ class ModelBudgetTest {
     @Test
     void chargesOneRoundedTotalAcrossCalls() throws IOException {
         var budget = new ModelBudget();
-        var reply = """
-                {"stop_reason":"end_turn","content":[{"type":"thinking","thinking":"internal"},
-                  {"type":"text","text":"{}"}],
-                  "usage":{"input_tokens":800,"cache_read_input_tokens":500,"output_tokens":200}}
-                """;
-        assertEquals("{}", MeteredModels.readClaude(reply, budget, ModelBudget.OPUS));
+        var usage = JsonParser.parseString("{\"cost\":0.8}").getAsJsonObject();
+        budget.addRouter(usage);
         assertEquals(1, budget.coins());
-        MeteredModels.readClaude(reply, budget, ModelBudget.OPUS);
+        budget.addRouter(usage);
         assertEquals(2, budget.coins());
-        MeteredModels.readClaude(reply, budget, ModelBudget.OPUS);
+        budget.addRouter(usage);
         assertEquals(3, budget.coins());
     }
 
@@ -48,9 +44,8 @@ class ModelBudgetTest {
     void rejectsUnreportedUsageAndChargesAboveTheReserve() {
         var budget = new ModelBudget();
         assertThrows(IOException.class, () -> budget.addChat(ModelBudget.CLOUD, null));
-        var oversized = JsonParser.parseString("""
-                {"input_tokens":1000,"output_tokens":15000}
-                """).getAsJsonObject();
-        assertThrows(ModelBudget.Exhausted.class, () -> budget.addClaude(ModelBudget.FABLE, oversized));
+        assertThrows(IOException.class, () -> budget.addRouter(new com.google.gson.JsonObject()));
+        var oversized = JsonParser.parseString("{\"cost\":50.01}").getAsJsonObject();
+        assertThrows(ModelBudget.Exhausted.class, () -> budget.addRouter(oversized));
     }
 }

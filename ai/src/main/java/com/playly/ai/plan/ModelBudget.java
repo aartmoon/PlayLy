@@ -17,7 +17,6 @@ final class ModelBudget {
     private static final BigDecimal MAX_COINS = BigDecimal.valueOf(50);
     private static final int MAX_OUTPUT = 8192;
 
-    static final Tariff CLOUD = new Tariff(0, 0, 0);
     private static final Tariff DEEPSEEK_PEAK = new Tariff(300, 6, 1200);
     private static final Tariff DEEPSEEK_OFF_PEAK = new Tariff(150, 3, 600);
 

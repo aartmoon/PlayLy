@@ -391,5 +391,9 @@ public final class GenerationPipeline {
         }
 
         public String code() { return code; }
+
+        public String diagnostic() {
+            return getCause() instanceof ChatCompletionsClient.ModelResponseException response ? response.getMessage() : code;
+        }
     }
 }

@@ -24,7 +24,7 @@ class ModelBudgetTest {
     }
 
     @Test
-    void usesCacheAndDeepSeekTimestampAndTreatsCloudAsFree() throws IOException {
+    void usesCacheAndDeepSeekTimestamp() throws IOException {
         var peakTime = Instant.parse("2026-11-30T06:00:00Z");
         var usage = JsonParser.parseString("""
                 {"prompt_tokens":100000,"prompt_cache_hit_tokens":90000,"completion_tokens":9000}
@@ -35,15 +35,13 @@ class ModelBudgetTest {
         var holiday = new ModelBudget();
         holiday.addChat(ModelBudget.deepSeek(peakTime, Set.of(LocalDate.parse("2026-11-30"))), usage);
         assertEquals(1, holiday.coins());
-        var cloud = new ModelBudget();
-        cloud.addChat(ModelBudget.CLOUD, usage);
-        assertEquals(0, cloud.coins());
     }
 
     @Test
     void rejectsUnreportedUsageAndChargesAboveTheReserve() {
         var budget = new ModelBudget();
-        assertThrows(IOException.class, () -> budget.addChat(ModelBudget.CLOUD, null));
+        var tariff = ModelBudget.deepSeek(Instant.parse("2026-11-30T06:00:00Z"), Set.of());
+        assertThrows(IOException.class, () -> budget.addChat(tariff, null));
         assertThrows(IOException.class, () -> budget.addRouter(new com.google.gson.JsonObject()));
         var oversized = JsonParser.parseString("{\"cost\":50.01}").getAsJsonObject();
         assertThrows(ModelBudget.Exhausted.class, () -> budget.addRouter(oversized));

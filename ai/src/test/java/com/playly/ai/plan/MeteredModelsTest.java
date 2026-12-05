@@ -10,11 +10,41 @@ import java.net.http.HttpClient;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static com.playly.ai.plan.GenerationPipeline.Mode;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class MeteredModelsTest {
+    @Test
+    void freeGigachatKeepsValidContentWithInconsistentUsage() throws Exception {
+        var requestBody = new AtomicReference<String>();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/v1/chat/completions", exchange -> {
+            try (exchange) {
+                requestBody.set(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+                byte[] answer = """
+                        {"choices":[{"finish_reason":"stop","message":{"content":"{}"}}],
+                         "usage":{"prompt_tokens":12,"completion_tokens":8,"prompt_cache_hit_tokens":20}}
+                        """.getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(200, answer.length);
+                exchange.getResponseBody().write(answer);
+            }
+        });
+        server.start();
+        try (var http = HttpClient.newHttpClient()) {
+            var url = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/v1/chat/completions");
+            var model = MeteredModels.gigachat(new ChatCompletionsClient(http, url, "gigachat-fixture", ""));
+            var budget = new ModelBudget();
+            assertEquals("{}", model.complete("Return JSON", "{}", budget));
+            assertEquals(0, budget.coins());
+            assertEquals(64_000, JsonParser.parseString(requestBody.get()).getAsJsonObject()
+                    .get("max_completion_tokens").getAsInt());
+        } finally {
+            server.stop(0);
+        }
+    }
+
     @Test
     void allPaidModesUseOneRouterAndItsReportedCost() throws Exception {
         var requests = new ArrayList<String>();

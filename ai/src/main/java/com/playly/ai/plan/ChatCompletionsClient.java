@@ -12,6 +12,7 @@ import java.io.InputStreamReader;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodySubscribers;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
@@ -165,20 +166,23 @@ final class ChatCompletionsClient {
             request.header("Authorization", "Bearer " + apiKey);
         }
 
+        HttpResponse<String> response;
         try {
-            var response = http.send(request.build(), info -> {
+            response = http.send(request.build(), info -> {
                 if (info.statusCode() < 200 || info.statusCode() >= 300) {
                     return BodySubscribers.replacing("");
                 }
                 return BodySubscribers.limiting(BodySubscribers.ofString(StandardCharsets.UTF_8), MAX_RESPONSE_BYTES);
             });
-            if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                throw new IOException("Model API returned HTTP " + response.statusCode() + ".");
-            }
-            return readContent(response.body());
         } catch (HttpTimeoutException exception) {
-            throw new IOException("Model API request timed out.", exception);
+            throw new ModelResponseException("Model API request timed out.", exception);
+        } catch (IOException exception) {
+            throw new ModelResponseException("Model API response could not be read.", exception);
         }
+        if (response.statusCode() < 200 || response.statusCode() >= 300) {
+            throw new ModelResponseException("Model API returned HTTP " + response.statusCode() + ".", null);
+        }
+        return readContent(response.body());
     }
 
     private static MeteredResponse readContent(String body) throws IOException {
@@ -186,21 +190,27 @@ final class ChatCompletionsClient {
         try {
             completion = JSON.fromJson(body, Completion.class);
         } catch (JsonParseException exception) {
-            throw new IOException("Model API returned an invalid JSON response.", exception);
+            throw new ModelResponseException("Model API returned an invalid JSON response.", exception);
         }
         if (completion == null || completion.choices() == null || completion.choices().isEmpty()) {
-            throw new IOException("Model API returned no choices.");
+            throw new ModelResponseException("Model API returned no choices.", null);
         }
         var choice = completion.choices().getFirst();
+        if (choice != null && "length".equals(choice.finishReason())) {
+            throw new ModelResponseException("Model API reached the completion token limit.", null);
+        }
+        if (choice != null && "content_filter".equals(choice.finishReason())) {
+            throw new ModelResponseException("Model API filtered its response.", null);
+        }
         if (choice == null || !"stop".equals(choice.finishReason()) || choice.message() == null) {
-            throw new IOException("Model API did not finish the response.");
+            throw new ModelResponseException("Model API did not finish the response.", null);
         }
         var message = choice.message();
         var content = message.content();
         if ((message.refusal() != null && !message.refusal().isJsonNull())
                 || content == null || !content.isJsonPrimitive() || !content.getAsJsonPrimitive().isString()
                 || content.getAsString().isBlank()) {
-            throw new IOException("Model API returned no response text.");
+            throw new ModelResponseException("Model API returned no response text.", null);
         }
         return new MeteredResponse(content.getAsString(), completion.usage());
     }
@@ -219,4 +229,10 @@ final class ChatCompletionsClient {
     private record Completion(List<Choice> choices, com.google.gson.JsonObject usage) {}
     private record Choice(@SerializedName("finish_reason") String finishReason, Reply message) {}
     private record Reply(JsonElement content, JsonElement refusal) {}
+
+    static final class ModelResponseException extends IOException {
+        private ModelResponseException(String diagnostic, Exception cause) {
+            super(diagnostic, cause);
+        }
+    }
 }

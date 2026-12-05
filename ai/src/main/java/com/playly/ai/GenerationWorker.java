@@ -239,8 +239,10 @@ public final class GenerationWorker {
                 case IllegalArgumentException ignored -> "INVALID_GAME_SPEC";
                 default -> "INTERNAL_ERROR";
             };
+            String diagnostic = cause instanceof GenerationPipeline.Failure failure
+                    ? failure.diagnostic() : cause.getClass().getSimpleName();
             System.err.println("Generation " + request.generationId() + " failed: " + code + " (" +
-                    cause.getClass().getSimpleName() + ")");
+                    request.mode() + ", " + diagnostic + ")");
             return failure(request, code);
         } finally {
             future.cancel(true);

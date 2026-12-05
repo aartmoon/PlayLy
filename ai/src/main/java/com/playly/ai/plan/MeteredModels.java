@@ -53,11 +53,7 @@ final class MeteredModels {
         if (!cloud.isBlank()) {
             var client = new ChatCompletionsClient(http, URI.create("https://foundation-models.api.cloud.ru/v1/chat/completions"),
                     "GigaChat/GigaChat-4-708B-A41", cloud, ChatCompletionsClient.timeoutFromEnvironment("PLAYLY_LLM"));
-            models.put(Mode.ECONOM, (instructions, context, budget) -> {
-                var response = client.completeMetered(instructions, context, GIGACHAT_COMPLETION_LIMIT, true);
-                budget.addChat(ModelBudget.CLOUD, response.usage());
-                return response.text();
-            });
+            models.put(Mode.ECONOM, gigachat(client));
         }
 
         String endpoint = env("PLAYLY_LLM_URL");
@@ -92,6 +88,11 @@ final class MeteredModels {
             });
         }
         return models;
+    }
+
+    static Generator gigachat(ChatCompletionsClient client) {
+        return (instructions, context, budget) ->
+                client.completeMetered(instructions, context, GIGACHAT_COMPLETION_LIMIT, true).text();
     }
 
     static boolean isRouterAi(URI endpoint) {

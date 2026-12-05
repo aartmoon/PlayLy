@@ -429,7 +429,7 @@ Gradle генерирует исходники перед компиляцией
 
 ### 15. CI и публикация в Docker Hub
 
-На pull request, push в `main` и push тега `v*` GitHub Actions собирает Android APK, запускает Android Lint и тест декодирования ответа каталога. Сборки серверных образов запускают тест HTTP-маршрута Core и тест чтения Kafka-события AI. После сборки CI проверяет через Traefik каталог, регистрацию, изоляцию черновиков, идемпотентность постановки генерации, публикацию запроса в Rusta, применение результата из Rusta и ротацию refresh token. Отдельный сценарий с тестовыми моделями проверяет создание, редактирование, отказ модерации, публикацию и скачивание пакета гостем. После успешных проверок push в `main` или push тега публикует оба серверных образа для `linux/amd64` и `linux/arm64`.
+На pull request, push в `main` и push тега `v*` GitHub Actions собирает Android APK, запускает Android Lint и Android-тесты. При push в `main` или отправке тега `v*` отдельная задача сразу собирает и публикует образы `playly-core` и `playly-ai` для `linux/amd64` и `linux/arm64`. В ходе сборки образов Dockerfile запускают Gradle `check`.
 
 1. Создайте репозитории `playly-core` и `playly-ai` в своём аккаунте Docker Hub.
 2. В GitHub откройте **Settings → Secrets and variables → Actions**. Добавьте переменную `DOCKERHUB_USERNAME` и секрет `DOCKERHUB_TOKEN` с правом записи в эти репозитории.
@@ -437,14 +437,6 @@ Gradle генерирует исходники перед компиляцией
 
 У каждой публикации есть тег `sha-<полный SHA коммита>`. Push в `main` также обновляет `latest`, а push тега публикует одноимённый тег образа, например `v0.1.0`.
 
-#### Автообновление homeserver
+#### Ручное обновление homeserver
 
-Задача `deploy` в [ci.yml](.github/workflows/ci.yml) для push в `main` запускается после публикации обоих образов. GitHub runner подключается по SSH к `sysadmin@playly.space` на порту 22 и передаёт номер запуска и SHA коммита скрипту [deploy-release.sh](infra/deploy/homeserver/deploy-release.sh) на ВМ. Скрипт скачивает образы по тегу коммита и обновляет `core`, `ai` и `runner` в Compose-проекте `~/playly`. Он закрепляет версию в `compose.override.yaml` после проверки готовности контейнеров и ответа `/actuator/health`. При ошибке выкладки скрипт пытается восстановить предыдущие образы.
-
-Установите скрипт как `~/playly/deploy-release.sh` с правами на запуск. Для отдельного ключа деплоя добавьте в `~/.ssh/authorized_keys` запись вида:
-
-```text
-restrict,command="/home/sysadmin/playly/deploy-release.sh" ssh-ed25519 <публичный-ключ>
-```
-
-Добавьте закрытый ключ деплоя в секрет репозитория GitHub `PLAYLY_SSH_KEY`. При смене SSH-ключа хоста обновите строку `known_hosts` в задаче `deploy`. Публичный ключ хоста берётся из `/etc/ssh/ssh_host_ed25519_key.pub` на ВМ.
+На ВМ запустите [deploy-release.sh](infra/deploy/homeserver/deploy-release.sh) из каталога Compose-проекта, передав номер успешного запуска workflow и полный SHA коммита. Скрипт скачивает опубликованные образы и обновляет `core`, `ai` и `runner`. При неудачной проверке готовности он восстанавливает предыдущие образы.

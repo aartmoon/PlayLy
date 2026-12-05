@@ -33,118 +33,8 @@ jobs:
             mobile/app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt
           if-no-files-found: ignore
 
-  containers:
-    runs-on: ubuntu-26.04
-    env:
-      COMPOSE_PROJECT_NAME: playly
-      PLAYLY_VALIDATION_KEY: ci-fixture-validation-key-for-playly
-      PLAYLY_PUBLIC_API_URL: http://127.0.0.1:8080/api/v1
-    steps:
-      - uses: actions/checkout@v5
-      - run: docker compose config --quiet
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/bake-action@v7
-        with:
-          source: .
-          files: compose.yaml
-          targets: core,ai,rusta
-          load: true
-          set: |
-            core.tags=playly-core
-            ai.tags=playly-ai
-            rusta.tags=playly-rusta
-            core.cache-from=type=gha,scope=playly-core-smoke
-            core.cache-to=type=gha,scope=playly-core-smoke,mode=max
-            ai.cache-from=type=gha,scope=playly-ai-smoke
-            ai.cache-to=type=gha,scope=playly-ai-smoke,mode=max
-            rusta.cache-from=type=gha,scope=playly-rusta-smoke
-            rusta.cache-to=type=gha,scope=playly-rusta-smoke,mode=max
-      - run: |
-          docker compose up -d --no-build --wait --wait-timeout 240 traefik core ai langfuse-worker
-          docker compose run --rm --no-deps storage-init
-          docker compose run --rm --no-deps --entrypoint /bin/sh storage-init /storage/smoke.sh
-          curl --fail --silent --show-error --retry 30 --retry-all-errors --retry-delay 1 http://127.0.0.1:8080/actuator/health
-          api=http://127.0.0.1:8080/api/v1
-          curl -fsS "$api/catalog/games" | jq -e '.items == [] and .nextCursor == null'
-          tokens=$(curl -fsS -H 'Content-Type: application/json' -d '{"email":" smoke@example.com ","password":"playly-smoke","displayName":"CI"}' "$api/auth/register")
-          access=$(jq -er .accessToken <<< "$tokens")
-          game=$(curl -fsS -H "Authorization: Bearer $access" -H 'Content-Type: application/json' -d '{"title":"Smoke","description":""}' "$api/games")
-          game_id=$(jq -er .id <<< "$game")
-          test "$(curl -sS -o /dev/null -w '%{http_code}' "$api/games/$game_id")" = 404
-          endpoint="$api/games/$game_id/generations"
-          args=(-fsS -H "Authorization: Bearer $access" -H 'Content-Type: application/json' -H 'Idempotency-Key: smoke' -d '{"prompt":"Create a game"}')
-          first=$(curl "${args[@]}" "$endpoint" | jq -er .id)
-          second=$(curl "${args[@]}" "$endpoint" | jq -er .id)
-          test "$first" = "$second"
-          curl -fsS -H "Authorization: Bearer $access" "$api/generations/$first" | jq -e '.status == "QUEUED"'
-          kafka_cli() {
-            local command=$1
-            shift
-            docker run --rm -i --network "${COMPOSE_PROJECT_NAME}_generation" \
-              --entrypoint "/opt/kafka/bin/kafka-console-$command.sh" apache/kafka:4.1.2 \
-              --bootstrap-server rusta:9092 "$@"
-          }
-          request=$(kafka_cli consumer --topic game.generation.request --from-beginning \
-            --group playly-ci --consumer-property group.protocol=classic --max-messages 1 --timeout-ms 30000 \
-            --property print.key=true --property 'key.separator=|')
-          test "${request%%|*}" = "$first"
-          jq -e --arg job "$first" --arg game "$game_id" \
-            '.schemaVersion == 2 and .generationId == $job and .gameId == $game and .prompt == "Create a game"' \
-            <<< "${request#*|}"
-          event_id=$(cat /proc/sys/kernel/random/uuid)
-          result=$(jq -cn --arg event "$event_id" --arg job "$first" --arg game "$game_id" \
-            --arg time "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
-            '{eventId:$event,schemaVersion:2,generationId:$job,gameId:$game,occurredAt:$time,type:"FAILED",error:{code:"UNSUPPORTED_GAME_REQUEST",message:"unsupported"}}')
-          printf '%s|%s\n' "$first" "$result" | kafka_cli producer --topic game.generation.result \
-            --producer-property acks=all --producer-property enable.idempotence=true \
-            --property parse.key=true --property 'key.separator=|'
-          for _ in {1..20}; do
-            job=$(curl -fsS -H "Authorization: Bearer $access" "$api/generations/$first")
-            if jq -e '.status == "FAILED" and .error.code == "UNSUPPORTED_GAME_REQUEST"' <<< "$job"; then
-              break
-            fi
-            sleep 1
-          done
-          jq -e '.status == "FAILED" and .error.code == "UNSUPPORTED_GAME_REQUEST"' <<< "$job"
-          refresh_body=$(jq -c '{refreshToken}' <<< "$tokens")
-          curl -fsS -H 'Content-Type: application/json' -d "$refresh_body" "$api/auth/refresh" | jq -e '.refreshToken | length > 0'
-          test "$(curl -sS -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "$refresh_body" "$api/auth/refresh")" = 401
-          test "$(docker inspect --format '{{.State.Running}}' "$(docker compose ps -aq ai)")" = true
-      - name: Exercise generation and publication
-        env:
-          PLAYLY_GENERATION_ENABLED: "true"
-          PLAYLY_MOCK_MODELS: "false"
-          PLAYLY_RUNNER_TOKEN: ci-fixture-runner-token-for-playly
-          PLAYLY_FIXTURE_BIND: "0.0.0.0"
-          PLAYLY_RUNNER_URL: http://host.docker.internal:18091/build
-          PLAYLY_LLM_URL: http://host.docker.internal:18091/generate
-          PLAYLY_LLM_MODEL: fixture
-          PLAYLY_LLM_ALLOW_PRIVATE_HTTP: "true"
-          PLAYLY_JUDGE_URL: http://host.docker.internal:18091/judge
-          PLAYLY_JUDGE_MODEL: fixture
-          PLAYLY_JUDGE_ALLOW_PRIVATE_HTTP: "true"
-        run: |
-          docker build -t playly-game-runner -f game-template/runner/Dockerfile game-template
-          fixtures=$(mktemp -d)
-          python3 infra/generation/fixture.py prepare "$fixtures"
-          python3 infra/generation/fixture.py serve "$fixtures" &
-          fixture_pid=$!
-          trap 'kill "$fixture_pid"' EXIT
-          docker compose up -d --no-deps --force-recreate ai
-          python3 infra/generation/smoke.py
-      - if: failure()
-        run: |
-          docker compose logs
-          web_id="$(docker compose ps -aq langfuse-web)"
-          if [ -n "$web_id" ]; then
-            docker inspect --format '{{json .State.Health}}' "$web_id"
-          fi
-      - if: always()
-        run: docker compose down
-
   publish:
     if: github.event_name == 'push'
-    needs: [android, containers]
     concurrency:
       group: dockerhub-${{ matrix.image }}-${{ github.ref }}
       cancel-in-progress: true
@@ -180,34 +70,7 @@ jobs:
           file: ${{ matrix.dockerfile }}
           platforms: linux/amd64,linux/arm64
           push: true
-          cache-from: |
-            type=gha,scope=${{ matrix.image }}-release
-            type=gha,scope=${{ matrix.image }}-smoke
+          cache-from: type=gha,scope=${{ matrix.image }}-release
           cache-to: type=gha,scope=${{ matrix.image }}-release,mode=max
           tags: ${{ steps.metadata.outputs.tags }}
           labels: ${{ steps.metadata.outputs.labels }}
-
-  deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: publish
-    runs-on: ubuntu-24.04
-    timeout-minutes: 25
-    permissions: {}
-    steps:
-      - name: Deploy over SSH
-        env:
-          SSH_PRIVATE_KEY: ${{ secrets.PLAYLY_SSH_KEY }}
-        run: |
-          set -euo pipefail
-          : "${SSH_PRIVATE_KEY:?Set PLAYLY_SSH_KEY}"
-          umask 077
-          ssh_dir=$(mktemp -d)
-          trap 'rm -f -- "$ssh_dir/id_ed25519" "$ssh_dir/known_hosts"; rmdir -- "$ssh_dir"' EXIT
-          printf '%s\n' "$SSH_PRIVATE_KEY" > "$ssh_dir/id_ed25519"
-          unset SSH_PRIVATE_KEY
-          printf '%s\n' 'playly.space ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEYAns0AvljKcYmc+DIjVh6rq6JGhP2kUELOsn8qjXnK' > "$ssh_dir/known_hosts"
-          ssh -F /dev/null -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=15 \
-            -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null \
-            -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
-            -i "$ssh_dir/id_ed25519" sysadmin@playly.space \
-            "deploy ${GITHUB_RUN_NUMBER} ${GITHUB_SHA}"

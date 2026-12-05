@@ -3,7 +3,6 @@ package com.playly.ai.plan;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
@@ -52,7 +51,7 @@ final class MeteredModels {
         String cloud = env("PLAYLY_CLOUDRU_API_KEY");
         if (!cloud.isBlank()) {
             var client = new ChatCompletionsClient(http, URI.create("https://foundation-models.api.cloud.ru/v1/chat/completions"),
-                    "GigaChat/GigaChat-4-708B-A41", cloud, Duration.ofSeconds(90));
+                    "GigaChat/GigaChat-4-708B-A41", cloud, ChatCompletionsClient.timeoutFromEnvironment("PLAYLY_LLM"));
             models.put(Mode.ECONOM, (instructions, context, budget) -> {
                 var response = complete(client, instructions, context, budget, ModelBudget.CLOUD, true);
                 budget.addChat(ModelBudget.CLOUD, response.usage());

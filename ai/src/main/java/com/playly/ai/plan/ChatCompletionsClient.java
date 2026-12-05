@@ -22,7 +22,8 @@ import java.util.Set;
 final class ChatCompletionsClient {
     private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
     private static final int MAX_RESPONSE_BYTES = 512 * 1024;
-    private static final int DEFAULT_TIMEOUT_SECONDS = 180;
+    private static final int DEFAULT_GENERATION_TIMEOUT_SECONDS = 300;
+    private static final int DEFAULT_OTHER_TIMEOUT_SECONDS = 180;
     private static final Set<String> LOOPBACK_HOSTS = Set.of("localhost", "127.0.0.1", "[::1]");
 
     private final HttpClient http;
@@ -34,7 +35,7 @@ final class ChatCompletionsClient {
     private final String reasoningEffort;
 
     ChatCompletionsClient(HttpClient http, URI endpoint, String model, String apiKey) {
-        this(http, endpoint, model, apiKey, Duration.ofSeconds(DEFAULT_TIMEOUT_SECONDS), null, null, false);
+        this(http, endpoint, model, apiKey, Duration.ofSeconds(DEFAULT_GENERATION_TIMEOUT_SECONDS), null, null, false);
     }
 
     ChatCompletionsClient(HttpClient http, URI endpoint, String model, String apiKey, Duration timeout) {
@@ -102,10 +103,12 @@ final class ChatCompletionsClient {
         }
     }
 
-    private static Duration timeoutFromEnvironment(String prefix) {
-        var value = System.getenv(prefix + "_TIMEOUT_SECONDS");
+    static Duration timeoutFromEnvironment(String prefix) {
+        String setting = prefix + "_TIMEOUT_SECONDS";
+        var value = System.getenv(setting);
         if (value == null || value.isBlank()) {
-            return Duration.ofSeconds(DEFAULT_TIMEOUT_SECONDS);
+            int defaults = prefix.equals("PLAYLY_LLM") ? DEFAULT_GENERATION_TIMEOUT_SECONDS : DEFAULT_OTHER_TIMEOUT_SECONDS;
+            return Duration.ofSeconds(defaults);
         }
         try {
             int seconds = Integer.parseInt(value);
@@ -115,7 +118,7 @@ final class ChatCompletionsClient {
         } catch (NumberFormatException ignored) {
             // Report the configuration error without printing the environment value.
         }
-        throw new IllegalArgumentException("PLAYLY_LLM_TIMEOUT_SECONDS must be a positive integer.");
+        throw new IllegalArgumentException(setting + " must be a positive integer.");
     }
 
     private static String requiredEnv(String name, String command) {

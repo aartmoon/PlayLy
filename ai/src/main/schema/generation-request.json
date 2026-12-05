@@ -43,6 +43,7 @@
       "type": "string"
     },
     "deadlineAt": {
+      "description": "Legacy field. New jobs use 9999-12-31T23:59:59Z to indicate no deadline.",
       "type": "string",
       "format": "date-time"
     },

@@ -51,16 +51,15 @@ class WebPackageAdmissionTest {
         var mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
         String signature = HexFormat.of().formatHex(mac.doFinal(report));
-        var deadline = Instant.now().plusSeconds(60);
         var valid = new Manifest("2.0", "2.0.0", descriptor, List.of(html, js), source, validation, signature);
-        assertDoesNotThrow(() -> admission.check(valid, prefix, List.of(descriptor, js, html), deadline));
+        assertDoesNotThrow(() -> admission.check(valid, prefix, List.of(descriptor, js, html)));
 
         var wrongSignature = new Manifest("2.0", "2.0.0", descriptor, List.of(html, js), source, validation, "0".repeat(64));
-        assertThrows(InvalidPackage.class, () -> admission.check(wrongSignature, prefix, List.of(descriptor, html, js), deadline));
+        assertThrows(InvalidPackage.class, () -> admission.check(wrongSignature, prefix, List.of(descriptor, html, js)));
 
         var modified = file(storage, prefix, "public/game.js", "game.js", "application/javascript", new byte[]{4});
         var wrongArtifact = new Manifest("2.0", "2.0.0", descriptor, List.of(html, modified), source, validation, signature);
-        assertThrows(InvalidPackage.class, () -> admission.check(wrongArtifact, prefix, List.of(descriptor, modified, html), deadline));
+        assertThrows(InvalidPackage.class, () -> admission.check(wrongArtifact, prefix, List.of(descriptor, modified, html)));
     }
 
     private static StoredFile file(GameStorage storage, String prefix, String key, String path, String type, byte[] data)

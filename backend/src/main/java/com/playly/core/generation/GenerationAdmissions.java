@@ -7,7 +7,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 import java.sql.Types;
-import java.time.Duration;
 import java.util.UUID;
 
 @Repository
@@ -31,21 +30,21 @@ class GenerationAdmissions {
     long activeJobs(UUID owner) {
         return db.sql("""
                 SELECT count(*) FROM generations gen JOIN games g ON g.id = gen.game_id
-                WHERE g.owner_id = :owner AND gen.finished_at IS NULL AND gen.deadline_at > clock_timestamp()
+                WHERE g.owner_id = :owner AND gen.finished_at IS NULL
                 """).param("owner", owner).query(Long.class).single();
     }
 
     Generation insert(UUID id, UUID game, String key, String prompt, UUID baseVersion,
-                      String gameSpecVersion, String runtimeVersion, Duration deadline, GenerationMode mode) {
+                      String gameSpecVersion, String runtimeVersion, GenerationMode mode) {
         return db.sql("""
                 INSERT INTO generations(id, game_id, idempotency_key, prompt, base_version_id,
-                                        game_spec_version, runtime_version, status, deadline_at, mode, coins_reserved, usage_billing)
+                                        game_spec_version, runtime_version, status, mode, coins_reserved, usage_billing)
                 VALUES (:id, :game, :key, :prompt, :base, :schema, :runtime, 'QUEUED',
-                        clock_timestamp() + :deadline * interval '1 second', :mode, :reserve, true)
+                        :mode, :reserve, true)
                 RETURNING *, NULL::uuid AS result_version_id, ARRAY[]::text[] AS progress_times
                 """).param("id", id).param("game", game).param("key", key).param("prompt", prompt)
                 .param("base", baseVersion, Types.OTHER).param("schema", gameSpecVersion).param("runtime", runtimeVersion)
-                .param("deadline", deadline.toSeconds()).param("mode", mode.name())
+                .param("mode", mode.name())
                 .param("reserve", Wallets.RESERVATION).query(GenerationQueries::generation).single();
     }
 

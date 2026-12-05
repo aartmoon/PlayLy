@@ -37,7 +37,6 @@ playly:
     refresh-ttl: P30D
     requests-per-minute: 30
   generation:
-    deadline: PT10M
     active-per-user: 3
     game-spec-version: '2.0'
     runtime-version: '2.0.0'

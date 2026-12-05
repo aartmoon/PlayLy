@@ -37,7 +37,7 @@ public final class GenerationWorker {
     private static final String REQUEST = "game.generation.request";
     private static final String RESULT = "game.generation.result";
     private record Request(UUID eventId, Integer schemaVersion, UUID generationId, UUID gameId, String prompt,
-                           Instant deadlineAt, String gameSpecVersion, String runtimeVersion, UUID baseVersionId,
+                           String gameSpecVersion, String runtimeVersion, UUID baseVersionId,
                            GenerationStorage.Reference baseManifest, GenerationPipeline.Mode mode) {}
     private record Error(String code, String message) {}
     private record Result(UUID eventId, int schemaVersion, UUID generationId, UUID gameId, String occurredAt,
@@ -108,9 +108,7 @@ public final class GenerationWorker {
                         if (request != null) {
                             String result = storage.outcome(request.generationId());
                             if (result == null) {
-                                if (request.deadlineAt().isAfter(Instant.now())) {
-                                    send(producer, record.key(), JSON.toJson(result(request, "STARTED", null, null, null)));
-                                }
+                                send(producer, record.key(), JSON.toJson(result(request, "STARTED", null, null, null)));
                                 int generationId = consumer.groupMetadata().generationId();
                                 inFlight.set(true);
                                 consumer.pause(consumer.assignment());
@@ -168,7 +166,6 @@ public final class GenerationWorker {
     private static Request parse(ConsumerRecord<String, String> record) {
         try {
             var obj = com.google.gson.JsonParser.parseString(record.value()).getAsJsonObject();
-            var deadline = Instant.parse(obj.remove("deadlineAt").getAsString());
             var dto = JSON.fromJson(obj, WireRequest.class);
             if (dto.eventId() == null || dto.gameId() == null || dto.generationId() == null
                     || !dto.generationId().toString().equals(record.key()) || dto.schemaVersion() == null
@@ -177,7 +174,7 @@ public final class GenerationWorker {
                 throw new IllegalArgumentException("Invalid generation job");
             }
             return new Request(dto.eventId(), dto.schemaVersion(), dto.generationId(), dto.gameId(), dto.prompt(),
-                    deadline, dto.gameSpecVersion(), dto.runtimeVersion(), dto.baseVersionId(), dto.baseManifest(),
+                    dto.gameSpecVersion(), dto.runtimeVersion(), dto.baseVersionId(), dto.baseManifest(),
                     dto.mode() == null ? GenerationPipeline.Mode.BASE : dto.mode());
         } catch (RuntimeException invalid) {
             System.err.println("Discarding invalid generation request at offset " + record.offset());
@@ -196,8 +193,6 @@ public final class GenerationWorker {
         if (request.schemaVersion() != 2 || !"2.0".equals(request.gameSpecVersion()) || !"2.0.0".equals(request.runtimeVersion())) {
             return failure(request, "UNSUPPORTED_GAME_REQUEST");
         }
-        long remaining = Duration.between(Instant.now(), request.deadlineAt()).toMillis();
-        if (remaining <= 0) return failure(request, "GENERATION_TIMEOUT");
         Callable<Result> operation = () -> {
             var span = tracer.spanBuilder("playly.generation")
                     .setAttribute("generationId", request.generationId().toString()).startSpan();
@@ -207,10 +202,8 @@ public final class GenerationWorker {
                 var result = pipeline.generate(request.prompt(), base, request.mode(), progress);
                 var output = result.build();
                 progress.enter(GenerationPipeline.Phase.STORAGE);
-                GenerationStorage.checkDeadline(request.deadlineAt());
                 scores.write(span.getSpanContext().getTraceId(), output.attemptId(), output.artifactSha256(), output.checks());
-                var manifest = storage.store(request.generationId(), output, span.getSpanContext().getTraceId(), request.deadlineAt());
-                GenerationStorage.checkDeadline(request.deadlineAt());
+                var manifest = storage.store(request.generationId(), output, span.getSpanContext().getTraceId());
                 return result(request, "SUCCEEDED", manifest, null, result.coinsSpent());
             } catch (Exception error) {
                 span.setStatus(StatusCode.ERROR, error.getClass().getSimpleName());
@@ -221,19 +214,17 @@ public final class GenerationWorker {
         };
         var future = work.submit(operation);
         try {
-            while (remaining > 0) {
+            while (true) {
                 try {
-                    return future.get(Math.min(remaining, 1000), TimeUnit.MILLISECONDS);
+                    return future.get(1, TimeUnit.SECONDS);
                 } catch (TimeoutException waiting) {
                     poll.run();
-                    remaining = Duration.between(Instant.now(), request.deadlineAt()).toMillis();
                 }
             }
-            return failure(request, "GENERATION_TIMEOUT");
         } catch (ExecutionException failed) {
             var cause = failed.getCause();
             if (cause instanceof ProgressDelivery delivery) throw delivery;
-            String code = !Instant.now().isBefore(request.deadlineAt()) ? "GENERATION_TIMEOUT" : switch (cause) {
+            String code = switch (cause) {
                 case GenerationPipeline.Failure failure -> failure.code();
                 case software.amazon.awssdk.core.exception.SdkException ignored -> "STORAGE_ERROR";
                 case IllegalArgumentException ignored -> "INVALID_GAME_SPEC";

@@ -10,12 +10,10 @@ import tools.jackson.databind.ObjectMapper;
 class GenerationResults {
     private final GenerationResultRepository results;
     private final ObjectMapper json;
-    private final GenerationDeadlines deadlines;
 
-    GenerationResults(GenerationResultRepository results, ObjectMapper json, GenerationDeadlines deadlines) {
+    GenerationResults(GenerationResultRepository results, ObjectMapper json) {
         this.results = results;
         this.json = json;
-        this.deadlines = deadlines;
     }
 
     @Transactional
@@ -25,7 +23,7 @@ class GenerationResults {
         var id = event.generationId();
         var current = results.lockJob(id, event.gameId());
         if (current.isEmpty() || current.get().finishedAt() != null) return;
-        if (!results.recordEvent(event.eventId(), id) || deadlines.expireJob(id)) return;
+        if (!results.recordEvent(event.eventId(), id)) return;
 
         if (event.type() == GenerationKafka.Type.STARTED) {
             results.markRunning(id);

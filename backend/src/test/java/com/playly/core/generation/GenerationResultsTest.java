@@ -19,9 +19,8 @@ import static org.mockito.Mockito.*;
 
 class GenerationResultsTest {
     private final GenerationResultRepository repository = mock(GenerationResultRepository.class);
-    private final GenerationDeadlines deadlines = mock(GenerationDeadlines.class);
     private final JsonMapper json = JsonMapper.builder().build();
-    private final GenerationResults results = new GenerationResults(repository, json, deadlines);
+    private final GenerationResults results = new GenerationResults(repository, json);
     private final UUID game = UUID.randomUUID();
     private final UUID job = UUID.randomUUID();
     private final UUID event = UUID.randomUUID();
@@ -35,11 +34,10 @@ class GenerationResultsTest {
 
         results.apply(result(Type.SUCCEEDED, reference, null), manifest, null);
 
-        var order = inOrder(repository, deadlines);
+        var order = inOrder(repository);
         order.verify(repository).lockGame(game);
         order.verify(repository).lockJob(job, game);
         order.verify(repository).recordEvent(event, job);
-        order.verify(deadlines).expireJob(job);
         order.verify(repository).saveVersion(game, job, reference.key(), json.writeValueAsString(manifest), null);
     }
 
@@ -51,18 +49,6 @@ class GenerationResultsTest {
 
         verify(repository).recordEvent(event, job);
         verify(repository, never()).markRunning(job);
-        verifyNoInteractions(deadlines);
-    }
-
-    @Test
-    void lateSuccessCannotCreateVersion() {
-        acceptEvent();
-        when(deadlines.expireJob(job)).thenReturn(true);
-
-        results.apply(result(Type.SUCCEEDED, new Reference("playly-games", "manifest.json"), null),
-                new Manifest("1.0", "1.0.0", null, List.of()), null);
-
-        verify(repository, never()).saveVersion(any(), any(), anyString(), anyString(), nullable(Integer.class));
     }
 
     @Test
@@ -73,7 +59,6 @@ class GenerationResultsTest {
 
         verify(repository, never()).recordEvent(any(), any());
         verify(repository, never()).markRunning(job);
-        verifyNoInteractions(deadlines);
     }
 
     @Test
@@ -95,7 +80,7 @@ class GenerationResultsTest {
     private void lockJob(OffsetDateTime finishedAt) {
         when(repository.lockGame(game)).thenReturn(true);
         when(repository.lockJob(job, game)).thenReturn(Optional.of(
-                new Target(game, "1.0", "1.0.0", now.plusMinutes(10), finishedAt, false, false)));
+                new Target(game, "1.0", "1.0.0", finishedAt, false)));
     }
 
     private Result result(Type type, Reference reference, Failure failure) {

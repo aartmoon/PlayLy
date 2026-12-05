@@ -50,7 +50,7 @@ final class WebPackageAdmission {
         this.signingKey = signingKey.getBytes(StandardCharsets.UTF_8);
     }
 
-    void check(Manifest manifest, String prefix, List<StoredFile> publicFiles, Instant deadline) {
+    void check(Manifest manifest, String prefix, List<StoredFile> publicFiles) {
         if (signingKey.length < 32 || publicFiles.size() > 513 || manifest.gameSpec().sizeBytes() > 16384
                 || manifest.assets().stream().mapToLong(StoredFile::sizeBytes).sum() > 16 * 1024 * 1024) throw new InvalidPackage();
         var paths = publicFiles.stream().map(StoredFile::path).collect(java.util.stream.Collectors.toSet());
@@ -85,7 +85,7 @@ final class WebPackageAdmission {
         if (!sha256(canonical.getBytes(StandardCharsets.UTF_8)).equals(report.artifactSha256())
                 || !manifest.sourceArchive().sha256().equals(report.sourceSha256()) || !expectedAttempt.equals(report.attemptId())
                 || report.traceId() == null || !TRACE.matcher(report.traceId()).matches()
-                || report.validatedAt() == null || report.validatedAt().isAfter(now) || !report.validatedAt().isBefore(deadline)
+                || report.validatedAt() == null || report.validatedAt().isAfter(now)
                 || !"family-v1".equals(report.policyVersion()) || !"phaser-mvp-v1".equals(report.rubricVersion())
                 || !"phaser-3.90.0-vite-7.3.8".equals(report.toolchainVersion())
                 || report.checks() == null || !report.checks().keySet().equals(REQUIRED.keySet())) throw new InvalidPackage();

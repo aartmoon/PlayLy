@@ -19,7 +19,7 @@ class GenerationResultRepository {
 
     Optional<Target> target(UUID generation, UUID eventId) {
         return db.sql("""
-                SELECT game_id, game_spec_version, runtime_version, deadline_at, finished_at, deadline_at <= clock_timestamp() AS expired, usage_billing
+                SELECT game_id, game_spec_version, runtime_version, finished_at, usage_billing
                 FROM generations WHERE id = :id
                     AND NOT EXISTS (SELECT 1 FROM generation_inbox WHERE event_id = :event)
                 """).param("id", generation).param("event", eventId).query(Target.class).optional();
@@ -32,7 +32,7 @@ class GenerationResultRepository {
 
     Optional<Target> lockJob(UUID id, UUID game) {
         return db.sql("""
-                SELECT game_id, game_spec_version, runtime_version, deadline_at, finished_at, deadline_at <= clock_timestamp() AS expired, usage_billing
+                SELECT game_id, game_spec_version, runtime_version, finished_at, usage_billing
                 FROM generations WHERE id = :id AND game_id = :game FOR UPDATE
                 """).param("id", id).param("game", game).query(Target.class).optional();
     }

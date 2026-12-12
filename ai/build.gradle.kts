@@ -64,6 +64,14 @@ tasks.register<JavaExec>("serveRunner") {
     mainClass.set("com.playly.ai.plan.RunnerServer")
 }
 
+tasks.register<JavaExec>("prepareReviewCases") {
+    group = "verification"
+    description = "Print gameplay review fixture inputs as JSON Lines."
+    classpath = sourceSets.test.get().runtimeClasspath
+    mainClass.set("com.playly.ai.plan.GameReviewExamples")
+    dependsOn(tasks.testClasses)
+}
+
 tasks.processResources {
     from("../game-template/src/examples") {
         into("game/examples")

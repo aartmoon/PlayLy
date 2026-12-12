@@ -174,6 +174,32 @@ kbd {
   }
 }
 
+@media (orientation: landscape) and (max-height: 540px) {
+  body {
+    padding-block: 8px;
+  }
+
+  .shell {
+    max-width: max(280px, calc((100svh - 152px) * 880 / 480));
+  }
+
+  .game-header {
+    margin-bottom: 8px;
+  }
+
+  .game-header h1 {
+    font-size: 1.45rem;
+  }
+
+  .game-header p {
+    font-size: 0.85rem;
+  }
+
+  .controls {
+    margin-top: 8px;
+  }
+}
+
 @media (pointer: coarse) {
   .keys {
     display: none;

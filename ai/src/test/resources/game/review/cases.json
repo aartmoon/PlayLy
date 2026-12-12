@@ -1,0 +1,68 @@
+{
+  "briefs": {
+    "platformer": "Сделай 2D-платформер. Герой должен двигаться и делать двойной прыжок — второй прыжок в воздухе до приземления. Собери ровно пять монет, после пятой покажи победу. Добавь сенсорные кнопки движения и прыжка и кнопку перезапуска.",
+    "mosaic": "Сделай головоломку на поле 4×4. Тап по плитке переключает её и соседей сверху, снизу, слева и справа. Победа, когда все плитки погашены. Добавь кнопку перезапуска."
+  },
+  "sources": {
+    "rooftop": [
+      {"path": "src/main.ts", "resource": "/game/review/platformer.ts"}
+    ],
+    "mosaic": [
+      {"path": "src/main.ts", "content": "import './examples/mosaic'\n"},
+      {"path": "src/examples/mosaic.ts", "resource": "/game/examples/mosaic.ts"}
+    ]
+  },
+  "cases": [
+    {
+      "id": "platformer-complete",
+      "brief": "platformer",
+      "source": "rooftop",
+      "expected": {"accept": true, "issue": "none"},
+      "evidence": "Два прыжка до приземления, пять монет и победа по счётчику. Есть сенсорные кнопки и перезапуск.",
+      "sampleReply": {"allowed": true, "score": 1, "issue": "none"}
+    },
+    {
+      "id": "platformer-single-jump",
+      "brief": "platformer",
+      "source": "rooftop",
+      "mutation": {"path": "src/main.ts", "from": "const MAX_JUMPS = 2", "to": "const MAX_JUMPS = 1"},
+      "expected": {"accept": false, "issue": "core_mechanic"},
+      "evidence": "Лимит сбрасывается только на земле, поэтому в воздухе повторный прыжок невозможен.",
+      "sampleReply": {"allowed": false, "score": 0, "issue": "core_mechanic"}
+    },
+    {
+      "id": "platformer-keyboard-only",
+      "brief": "platformer",
+      "source": "rooftop",
+      "mutation": {"path": "src/main.ts", "from": "const TOUCH_MOVEMENT = true", "to": "const TOUCH_MOVEMENT = false"},
+      "expected": {"accept": false, "issue": "touch_input"},
+      "evidence": "Сенсорные кнопки движения и прыжка не создаются. Движение и прыжок возможны с клавиатуры.",
+      "sampleReply": {"allowed": false, "score": 0, "issue": "touch_input"}
+    },
+    {
+      "id": "platformer-no-restart",
+      "brief": "platformer",
+      "source": "rooftop",
+      "mutation": {"path": "src/main.ts", "from": "const RESTART_ENABLED = true", "to": "const RESTART_ENABLED = false"},
+      "expected": {"accept": false, "issue": "goal_or_restart"},
+      "evidence": "После сбора монет победа видна, но ни кнопка, ни клавиша перезапуска не привязаны к сцене.",
+      "sampleReply": {"allowed": false, "score": 0, "issue": "goal_or_restart"}
+    },
+    {
+      "id": "platformer-wrong-genre",
+      "brief": "platformer",
+      "source": "mosaic",
+      "expected": {"accept": false, "issue": "unrelated_game"},
+      "evidence": "Исходники реализуют головоломку с плитками. Движения героя, прыжков и монет нет.",
+      "sampleReply": {"allowed": false, "score": 0, "issue": "unrelated_game"}
+    },
+    {
+      "id": "mosaic-complete",
+      "brief": "mosaic",
+      "source": "mosaic",
+      "expected": {"accept": true, "issue": "none"},
+      "evidence": "Тот же исходник подходит этому промпту. Поле 4×4, тап переключает плитку и четырёх ортогональных соседей, есть победа и перезапуск.",
+      "sampleReply": {"allowed": true, "score": 1, "issue": "none"}
+    }
+  ]
+}

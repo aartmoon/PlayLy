@@ -143,17 +143,16 @@ class CoreRepository @Inject constructor(private val settings: LocalSettings) {
         }
     } else null
 
-    fun signIn(email: String, password: String, name: String?): PlayerProfile {
-        synchronized(sessionLock) {
-            val tokens: AuthTokens = if (name == null) {
-                transport.data(auth.loginUserRequestConfig(LoginRequest(email, password)))
-            } else {
-                transport.data(auth.registerUserRequestConfig(RegisterRequest(email, password, name)))
-            }
-            saveSession(tokens)
-            sessionVersion++
-        }
-        return requireNotNull(profile())
+    fun requestEmailCode(email: String): EmailCodeChallenge =
+        transport.data(auth.requestEmailCodeRequestConfig(EmailCodeRequest(email)))
+
+    fun verifyEmailCode(challengeId: UUID, code: String): PlayerProfile = synchronized(sessionLock) {
+        val result: EmailCodeSession = transport.data(
+            auth.verifyEmailCodeRequestConfig(EmailCodeVerification(challengeId, code)),
+        )
+        saveSession(result.tokens)
+        sessionVersion++
+        result.user.asProfile()
     }
 
     fun signOut() = synchronized(sessionLock) {

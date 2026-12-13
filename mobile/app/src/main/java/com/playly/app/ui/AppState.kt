@@ -76,10 +76,15 @@ data class Details(
 data class PlayRequest(val game: UUID, val version: UUID, val published: Boolean = false)
 data class PlayerUi(val request: PlayRequest, val from: Overlay?, val packageFiles: LocalGame? = null, val error: Int? = null)
 
+data class EmailChallenge(val id: UUID, val email: String, val resendAt: Long)
+
 data class AppState(
     val tab: Tab = Tab.CATALOG,
     val overlay: Overlay? = null,
     val authReturn: Overlay? = null,
+    val emailChallenge: EmailChallenge? = null,
+    val authBusy: Boolean = false,
+    val authError: Int? = null,
     val appearance: Appearance = Appearance(),
     val draftAppearance: Appearance = appearance,
     val query: String = "",
@@ -127,7 +132,11 @@ sealed interface Message {
     data class ChangeAppearance(val value: Appearance) : Message
     data object SaveAppearance : Message
     data object OpenAuth : Message
-    data class Authenticate(val email: String, val password: String, val name: String?) : Message
+    data class RequestEmailCode(val email: String) : Message
+    data class EmailCodeSent(val challenge: EmailChallenge) : Message
+    data class VerifyEmailCode(val code: String) : Message
+    data object ChangeAuthEmail : Message
+    data class AuthFailed(val error: Int) : Message
     data object ReloadProfile : Message
     data class UpdateProfile(val name: String) : Message
     data object SignOut : Message
@@ -172,7 +181,8 @@ sealed interface Command {
     data class FetchFeed(val mine: Boolean, val query: String = "", val cursor: String? = null, val debounce: Boolean = false) : Command
     data class StoreAppearance(val value: Appearance) : Command
     data object FetchProfile : Command
-    data class SignIn(val message: Message.Authenticate) : Command
+    data class SendEmailCode(val email: String) : Command
+    data class VerifyEmailCode(val challengeId: UUID, val code: String) : Command
     data class SaveProfile(val name: String) : Command
     data object LogOut : Command
     data class SendPrompt(val editor: Editor, val ownerId: UUID) : Command
@@ -216,13 +226,15 @@ fun update(state: AppState, message: Message): Transition = with(state) {
                 transition(selected.copy(walletBusy = true, walletError = null), Command.FetchWallet(profile.id))
             } else transition(selected)
         }
-        Message.Back -> if (overlay == Overlay.PLAYER) {
-            transition(copy(overlay = player?.from, player = null), Command.CancelGameLoad)
-        } else transition(copy(overlay = when {
-            overlay == Overlay.AUTH -> authReturn.takeUnless { it == Overlay.FAVORITES && profile == null }
-            overlay == Overlay.DETAILS && details?.fromFavorites == true -> Overlay.FAVORITES
-            else -> null
-        }, authReturn = null, profileError = null))
+        Message.Back -> when {
+            overlay == Overlay.PLAYER -> transition(copy(overlay = player?.from, player = null), Command.CancelGameLoad)
+            overlay == Overlay.AUTH && authBusy -> transition()
+            else -> transition(copy(overlay = when {
+                overlay == Overlay.AUTH -> authReturn.takeUnless { it == Overlay.FAVORITES && profile == null }
+                overlay == Overlay.DETAILS && details?.fromFavorites == true -> Overlay.FAVORITES
+                else -> null
+            }, authReturn = null, profileError = null, emailChallenge = null, authError = null))
+        }
         is Message.Search -> transition(
             copy(query = message.query, catalog = Feed(loading = true)),
             Command.FetchFeed(false, message.query.trim(), debounce = true),
@@ -293,9 +305,15 @@ fun update(state: AppState, message: Message): Transition = with(state) {
         is Message.ChangeAppearance -> transition(copy(draftAppearance = message.value))
         Message.SaveAppearance -> transition(copy(appearance = draftAppearance, overlay = null), Command.StoreAppearance(draftAppearance))
         Message.OpenAuth -> transition(copy(overlay = Overlay.AUTH, authReturn = overlay, profileError = null))
-        is Message.Authenticate -> if (profileBusy) transition() else transition(
-            copy(profileBusy = true, profileError = null), Command.SignIn(message),
+        is Message.RequestEmailCode -> if (overlay != Overlay.AUTH || authBusy || profileBusy) transition() else transition(
+            copy(authBusy = true, authError = null), Command.SendEmailCode(message.email),
         )
+        is Message.EmailCodeSent -> transition(copy(emailChallenge = message.challenge, authBusy = false))
+        is Message.VerifyEmailCode -> if (overlay != Overlay.AUTH || authBusy || emailChallenge == null) {
+            transition()
+        } else transition(copy(authBusy = true, authError = null), Command.VerifyEmailCode(emailChallenge.id, message.code))
+        Message.ChangeAuthEmail -> if (authBusy) transition() else transition(copy(emailChallenge = null, authError = null))
+        is Message.AuthFailed -> transition(copy(authBusy = false, authError = message.error))
         Message.ReloadProfile -> transition(copy(profileBusy = true, profileError = null), Command.FetchProfile)
         is Message.UpdateProfile -> if (profileBusy || profile == null) transition() else transition(
             copy(profileBusy = true, profileError = null), Command.SaveProfile(message.name),
@@ -310,7 +328,9 @@ fun update(state: AppState, message: Message): Transition = with(state) {
         is Message.ProfileLoaded -> {
             val signedIn = message.profile != null && overlay == Overlay.AUTH
             val next = copy(profile = message.profile, profileBusy = false, profileError = null,
-                overlay = if (signedIn) authReturn else overlay, authReturn = if (signedIn) null else authReturn)
+                overlay = if (signedIn) authReturn else overlay, authReturn = if (signedIn) null else authReturn,
+                emailChallenge = emailChallenge.takeUnless { signedIn }, authBusy = authBusy && !signedIn,
+                authError = authError.takeUnless { signedIn })
             val commands = mutableListOf<Command>()
             if (message.profile != null && !walletBusy) commands += Command.FetchWallet(message.profile.id)
             if (signedIn && authReturn == Overlay.FAVORITES) commands += Command.FetchFavorites()

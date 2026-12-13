@@ -1,5 +1,6 @@
 package com.playly.app.ui
 
+import android.os.SystemClock
 import androidx.annotation.MainThread
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -36,7 +37,7 @@ class PlayLyViewModel @Inject constructor(
     private val mutableState = MutableStateFlow(AppState(appearance = settings.readAppearance()))
     val state = mutableState.asStateFlow()
 
-    private enum class Work { CATALOG, MY_GAMES, PROFILE, SUBMIT, POLL, DETAILS, PLAYER, FAVORITES, WALLET, BONUS, PROMO }
+    private enum class Work { CATALOG, MY_GAMES, PROFILE, AUTH, SUBMIT, POLL, DETAILS, PLAYER, FAVORITES, WALLET, BONUS, PROMO }
     private val walletLock = Mutex()
     private val jobs = mutableMapOf<Work, Job>()
 
@@ -105,8 +106,13 @@ class PlayLyViewModel @Inject constructor(
                 val profile = network { repository.profile() }
                 dispatch(Message.ProfileLoaded(profile, profile?.let { settings.readTicket(it.id) }))
             }
-            is Command.SignIn -> runWork(Work.PROFILE, Message::ProfileFailed) {
-                val profile = network { with(command.message) { repository.signIn(email, password, name) } }
+            is Command.SendEmailCode -> runWork(Work.AUTH, Message::AuthFailed) {
+                val challenge = network { repository.requestEmailCode(command.email) }
+                val resendAt = SystemClock.elapsedRealtime() + challenge.resendAfterSeconds * 1_000L
+                dispatch(Message.EmailCodeSent(EmailChallenge(challenge.challengeId, command.email, resendAt)))
+            }
+            is Command.VerifyEmailCode -> runWork(Work.AUTH, Message::AuthFailed) {
+                val profile = network { repository.verifyEmailCode(command.challengeId, command.code) }
                 dispatch(Message.ProfileLoaded(profile, settings.readTicket(profile.id)))
             }
             is Command.SaveProfile -> runWork(Work.PROFILE, Message::ProfileFailed) {
@@ -196,7 +202,7 @@ class PlayLyViewModel @Inject constructor(
         is CoreNotConfigured -> R.string.core_not_configured
         is CoreError -> when (status) {
             400 -> R.string.invalid_input
-            401 -> R.string.auth_required_or_invalid
+            401 -> if (code == "INVALID_EMAIL_CODE") R.string.auth_invalid_code else R.string.auth_required_or_invalid
             402 -> R.string.insufficient_coins
             404 -> if (code == "PROMO_INVALID") R.string.promo_invalid else R.string.not_found
             409 -> when (code) {
@@ -204,7 +210,8 @@ class PlayLyViewModel @Inject constructor(
                 "PROMO_ALREADY_REDEEMED" -> R.string.promo_already_redeemed
                 else -> R.string.conflict
             }
-            429 -> R.string.rate_limit
+            429 -> if (code == "EMAIL_CODE_RATE_LIMITED") R.string.auth_code_rate_limit else R.string.rate_limit
+            503 -> if (code == "EMAIL_DELIVERY_UNAVAILABLE") R.string.auth_email_unavailable else R.string.server_error
             else -> R.string.server_error
         }
         is IOException -> R.string.connection_error

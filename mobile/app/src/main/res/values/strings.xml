@@ -22,7 +22,6 @@
     <string name="demo_forest">Тропы зелёного леса</string>
     <string name="my_games_subtitle">Твои проекты, черновики и опубликованные игры.</string>
     <string name="sign_in">Войти</string>
-    <string name="sign_up">Зарегистрироваться</string>
     <string name="create_game">Создать игру</string>
     <string name="my_games_empty">У тебя пока нет игр.</string>
     <string name="draft">Черновик</string>
@@ -57,10 +56,20 @@
     <string name="player_restart">Перезапустить игру</string>
     <string name="account_subtitle">Войди, чтобы создавать игры и ставить оценки.</string>
     <string name="display_name">Имя</string>
+    <string name="auth_title">Вход и регистрация</string>
+    <string name="auth_email_hint">Введи email, чтобы получить код для входа.</string>
+    <string name="auth_confirm_title">Подтверди почту</string>
+    <string name="auth_code_hint">Мы отправили код на %1$s. Он действует 10 минут.</string>
+    <string name="auth_code">Код из письма</string>
+    <string name="auth_send_code">Получить код</string>
+    <string name="auth_confirm_code">Подтвердить и войти</string>
+    <string name="auth_resend_countdown">Новый код через %1$d с</string>
+    <string name="auth_resend_code">Отправить новый код</string>
+    <string name="auth_change_email">Изменить email</string>
+    <string name="auth_invalid_code">Код неверный или больше не действует. Проверь код или запроси новый.</string>
+    <string name="auth_code_rate_limit">Слишком много запросов на этот адрес. Попробуй позже.</string>
+    <string name="auth_email_unavailable">Не удалось отправить письмо. Попробуй чуть позже.</string>
     <string name="email">Электронная почта</string>
-    <string name="password">Пароль</string>
-    <string name="have_account">Уже есть аккаунт? Войти</string>
-    <string name="need_account">Нет аккаунта? Зарегистрироваться</string>
     <string name="guest">Гостевой режим</string>
     <string name="save_name">Сохранить имя</string>
     <string name="sign_out">Выйти</string>
@@ -99,7 +108,6 @@
     <string name="player_loading">Загружаем игровой пакет…</string>
     <string name="edit_subtitle">Опиши, что изменить в выбранной версии.</string>
     <string name="prompt_label">Запрос</string>
-    <string name="registration_title">Регистрация</string>
     <string name="rating_score">Оценить на %1$d из 5</string>
 
     <string name="favorites">Избранное</string>

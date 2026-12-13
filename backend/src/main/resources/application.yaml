@@ -1,4 +1,18 @@
 spring:
+  mail:
+    host: ${PLAYLY_SMTP_HOST:localhost}
+    port: ${PLAYLY_SMTP_PORT:587}
+    username: ${PLAYLY_SMTP_USERNAME:}
+    password: ${PLAYLY_SMTP_PASSWORD:}
+    default-encoding: UTF-8
+    properties:
+      mail.smtp.auth: ${PLAYLY_SMTP_AUTH:true}
+      mail.smtp.starttls.enable: ${PLAYLY_SMTP_STARTTLS:true}
+      mail.smtp.starttls.required: ${PLAYLY_SMTP_STARTTLS:true}
+      mail.smtp.ssl.checkserveridentity: true
+      mail.smtp.connectiontimeout: 5000
+      mail.smtp.timeout: 5000
+      mail.smtp.writetimeout: 5000
   datasource:
     url: ${PLAYLY_DB_URL:jdbc:postgresql://localhost:5432/playly}
     username: ${PLAYLY_DB_USER:playly}
@@ -32,6 +46,7 @@ spring:
 playly:
   public-api-url: ${PLAYLY_PUBLIC_API_URL:http://localhost:8080/api/v1}
   auth:
+    mail-from: ${PLAYLY_MAIL_FROM:no-reply@playly.space}
     jwt-secret: ${PLAYLY_JWT_SECRET:}
     access-ttl: PT15M
     refresh-ttl: P30D

@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import time
 import urllib.error
 import urllib.parse
@@ -103,11 +104,27 @@ def package(game, version, token=None):
     return result
 
 
+def sign_in():
+    email = f"fixture-{uuid.uuid4()}@example.com"
+    mailpit = os.environ.get("PLAYLY_SMOKE_MAILPIT", "http://127.0.0.1:8025")
+    challenge = call("/auth/email/code", "POST", {"email": email})
+    query = urllib.parse.urlencode({"query": f"to:{email}"})
+    for _ in range(20):
+        with urllib.request.urlopen(f"{mailpit}/api/v1/search?{query}", timeout=5) as response:
+            messages = json.load(response)["messages"]
+        if messages:
+            with urllib.request.urlopen(f"{mailpit}/api/v1/message/{messages[0]['ID']}", timeout=5) as response:
+                body = json.load(response)["Text"]
+            code = re.search(r"\b[0-9]{6}\b", body).group()
+            return call("/auth/email/verify", "POST", {
+                "challengeId": challenge["challengeId"], "code": code,
+            })["tokens"]["accessToken"]
+        time.sleep(0.25)
+    raise AssertionError("PlayLy did not send a code to Mailpit")
+
+
 def main():
-    token = call("/auth/register", "POST", {
-        "email": f"fixture-{uuid.uuid4()}@example.com", "password": "playly-fixture-password",
-        "displayName": "Fixture",
-    })["accessToken"]
+    token = sign_in()
     wallet = call("/me/wallet", token=token)
     assert wallet["balance"] == 100 and wallet["dailyBonusAvailable"], wallet
     for _ in range(2):

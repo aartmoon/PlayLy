@@ -1,0 +1,8 @@
+http:
+  routers:
+    playly-mail-certificate:
+      rule: Host(`mail.playly.space`)
+      entryPoints: [websecure]
+      service: noop@internal
+      tls:
+        certResolver: letsencrypt

@@ -1,0 +1,49 @@
+name: playly-mail
+
+services:
+  mail:
+    image: ghcr.io/docker-mailserver/docker-mailserver:15.1.0
+    hostname: mail.playly.space
+    restart: unless-stopped
+    ports:
+      - "${MAIL_SMTP_BIND:-127.0.0.1:2525}:25"
+      - "${MAIL_SUBMISSION_BIND:-127.0.0.1:1587}:587"
+      - "${MAIL_IMAP_BIND:-127.0.0.1:1993}:993"
+    environment:
+      SSL_TYPE: manual
+      SSL_CERT_PATH: /tls/fullchain.pem
+      SSL_KEY_PATH: /tls/privkey.pem
+      ENABLE_OPENDKIM: "1"
+      ENABLE_OPENDMARC: "1"
+      ENABLE_RSPAMD: "0"
+      ENABLE_AMAVIS: "0"
+      ENABLE_POLICYD_SPF: "1"
+      ENABLE_IMAP: "1"
+      ENABLE_POP3: "0"
+      ENABLE_SRS: "0"
+      PERMIT_DOCKER: none
+      SPOOF_PROTECTION: "1"
+      POSTMASTER_ADDRESS: admin@playly.space
+    volumes:
+      - mail-data:/var/mail
+      - mail-state:/var/mail-state
+      - ./config:/tmp/docker-mailserver
+      - ./tls:/tls:ro
+    networks:
+      default:
+      core:
+        aliases: [mail.playly.space]
+    healthcheck:
+      test: ["CMD-SHELL", "ss -ltn | grep -q ':25 ' && ss -ltn | grep -q ':993 '"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+
+networks:
+  core:
+    name: playly_data
+    external: true
+
+volumes:
+  mail-data:
+  mail-state:

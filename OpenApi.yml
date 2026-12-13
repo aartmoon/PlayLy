@@ -63,21 +63,21 @@ tags:
 security:
   - bearerAuth: []
 paths:
-  /auth/register:
+  /auth/email/code:
     post:
       tags: [Auth]
-      operationId: registerUser
-      summary: Зарегистрироваться
-      description: Создаёт пользователя и refresh-сессию. Email уникален без учёта регистра; Core удаляет пробелы по краям email. Пароль хранится только как стойкий хеш и не возвращается.
+      operationId: requestEmailCode
+      summary: Запросить код входа
+      description: Отправляет шестизначный код на указанный email. Адрес нормализуется, ответ одинаков для нового и существующего пользователя. Новый код заменяет предыдущий. Срок действия — 10 минут.
       security: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/RegisterRequest'
+              $ref: '#/components/schemas/EmailCodeRequest'
       responses:
-        '201':
+        '202':
           description: Операция выполнена
           headers:
             Cache-Control:
@@ -87,28 +87,32 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthTokens'
+                $ref: '#/components/schemas/EmailCodeChallenge'
         '400':
           $ref: '#/components/responses/BadRequest'
-        '409':
-          $ref: '#/components/responses/EmailAlreadyRegistered'
+        '503':
+          description: Отправка кода недоступна; code=EMAIL_DELIVERY_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         default:
           $ref: '#/components/responses/UnexpectedError'
-  /auth/login:
+  /auth/email/verify:
     post:
       tags: [Auth]
-      operationId: loginUser
-      summary: Войти по email и паролю
-      description: Создаёт отдельную refresh-сессию. Email нормализуется как при регистрации. Неверный email или пароль дают одинаковую ошибку 401 без раскрытия существования пользователя.
+      operationId: verifyEmailCode
+      summary: Подтвердить код и войти
+      description: При первом подтверждении создаёт аккаунт. Для существующего аккаунта сохраняет профиль и создаёт новую сессию. Код можно использовать один раз. После пяти неверных попыток нужен новый код.
       security: []
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/LoginRequest'
+              $ref: '#/components/schemas/EmailCodeVerification'
       responses:
         '200':
           description: Операция выполнена
@@ -120,11 +124,15 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthTokens'
+                $ref: '#/components/schemas/EmailCodeSession'
         '400':
           $ref: '#/components/responses/BadRequest'
         '401':
-          $ref: '#/components/responses/InvalidCredentials'
+          description: Код неверен, истёк, уже использован или исчерпал попытки; code=INVALID_EMAIL_CODE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         default:
@@ -959,13 +967,7 @@ components:
         maxLength: 128
   responses:
     InvalidCredentials:
-      description: Неверные учётные данные либо недействительный, истёкший или отозванный refresh token
-      content:
-        application/problem+json:
-          schema:
-            $ref: '#/components/schemas/Problem'
-    EmailAlreadyRegistered:
-      description: Email уже зарегистрирован; code=EMAIL_ALREADY_REGISTERED
+      description: Недействительный, истёкший или отозванный refresh token
       content:
         application/problem+json:
           schema:
@@ -1018,42 +1020,46 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
   schemas:
-    RegisterRequest:
+    EmailCodeRequest:
       type: object
       additionalProperties: false
-      required: [email, password, displayName]
+      required: [email]
       properties:
         email:
           type: string
           format: email
           maxLength: 254
-        password:
+    EmailCodeChallenge:
+      type: object
+      required: [challengeId, resendAfterSeconds]
+      properties:
+        challengeId:
           type: string
-          format: password
-          writeOnly: true
-          minLength: 8
-          maxLength: 128
-          description: Пароль не обрезается и не нормализуется
-        displayName:
-          type: string
-          minLength: 1
-          maxLength: 100
-          pattern: '\S'
-    LoginRequest:
+          format: uuid
+        resendAfterSeconds:
+          type: integer
+          minimum: 1
+          description: Сколько секунд ждать до повторного запроса кода на тот же адрес
+    EmailCodeVerification:
       type: object
       additionalProperties: false
-      required: [email, password]
+      required: [challengeId, code]
       properties:
-        email:
+        challengeId:
           type: string
-          format: email
-          maxLength: 254
-        password:
+          format: uuid
+        code:
           type: string
-          format: password
+          pattern: '^[0-9]{6}$'
           writeOnly: true
-          minLength: 1
-          maxLength: 128
+    EmailCodeSession:
+      type: object
+      required: [tokens, user]
+      properties:
+        tokens:
+          $ref: '#/components/schemas/AuthTokens'
+        user:
+          $ref: '#/components/schemas/User'
     RefreshTokenRequest:
       type: object
       additionalProperties: false

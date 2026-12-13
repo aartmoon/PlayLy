@@ -23,6 +23,13 @@ services:
       PLAYLY_DB_URL: jdbc:postgresql://postgres:5432/playly
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-playly-local}
       PLAYLY_JWT_SECRET: ${PLAYLY_JWT_SECRET:-playly-local-only-change-this-secret-before-deploying}
+      PLAYLY_SMTP_HOST: ${PLAYLY_SMTP_HOST:-mailpit}
+      PLAYLY_SMTP_PORT: ${PLAYLY_SMTP_PORT:-1025}
+      PLAYLY_SMTP_AUTH: ${PLAYLY_SMTP_AUTH:-false}
+      PLAYLY_SMTP_STARTTLS: ${PLAYLY_SMTP_STARTTLS:-false}
+      PLAYLY_SMTP_USERNAME: ${PLAYLY_SMTP_USERNAME:-}
+      PLAYLY_SMTP_PASSWORD: ${PLAYLY_SMTP_PASSWORD:-}
+      PLAYLY_MAIL_FROM: ${PLAYLY_MAIL_FROM:-no-reply@playly.space}
       KAFKA_BOOTSTRAP_SERVERS: rusta:9092
       PLAYLY_VALIDATION_KEY: ${PLAYLY_VALIDATION_KEY:-}
       S3_ENDPOINT: http://rustfs:9000
@@ -43,6 +50,13 @@ services:
       redis:
         condition: service_healthy
     networks: [edge, data, generation]
+
+  mailpit:
+    image: axllent/mailpit:v1.30.0
+    profiles: [dev-mail]
+    ports:
+      - "127.0.0.1:8025:8025"
+    networks: [data]
 
   ai:
     build:

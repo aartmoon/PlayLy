@@ -8,6 +8,7 @@ import com.playly.app.data.PlayerProfile
 import com.playly.app.generated.infrastructure.Serializer
 import com.playly.app.ui.AppState
 import com.playly.app.ui.Command
+import com.playly.app.ui.EmailChallenge
 import com.playly.app.ui.Editor
 import com.playly.app.ui.Message
 import com.playly.app.ui.Overlay
@@ -66,6 +67,26 @@ class ScaffoldContractTest {
         val retry = update(failed, Message.Submit(UUID.randomUUID())).commands.single() as Command.SendPrompt
         assertEquals(gameId, retry.editor.gameId)
         assertEquals(originalKey, retry.editor.key)
+    }
+
+    @Test
+    fun emailCodeKeepsTheReturnScreenAndBlocksDuplicateRequests() {
+        val email = "demo@example.test"
+        val initial = AppState(overlay = Overlay.DETAILS, profileBusy = false)
+        val auth = update(initial, Message.OpenAuth).state
+        val requesting = update(auth, Message.RequestEmailCode(email))
+        assertEquals(Command.SendEmailCode(email), requesting.commands.single())
+        assertEquals(requesting.state, update(requesting.state, Message.Back).state)
+        assertEquals(emptyList<Command>(), update(requesting.state, Message.RequestEmailCode(email)).commands)
+        val challenge = EmailChallenge(UUID.randomUUID(), email, 60_000)
+        val sent = update(requesting.state, Message.EmailCodeSent(challenge)).state
+        val verifying = update(sent, Message.VerifyEmailCode("001234"))
+        assertEquals(Command.VerifyEmailCode(challenge.id, "001234"), verifying.commands.single())
+        val failed = update(verifying.state, Message.AuthFailed(R.string.auth_invalid_code)).state
+        assertEquals(challenge, failed.emailChallenge)
+        val verified = update(failed, Message.ProfileLoaded(PlayerProfile(UUID.randomUUID(), "Player", email))).state
+        assertEquals(Overlay.DETAILS, verified.overlay)
+        assertNull(verified.emailChallenge)
     }
 
     @Test

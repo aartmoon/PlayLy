@@ -1,8 +1,10 @@
 package com.playly.app.ui
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
@@ -17,60 +19,109 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import com.playly.app.R
 import com.playly.app.data.PlayerProfile
 import java.text.NumberFormat
+import kotlinx.coroutines.delay
 
 @Composable
 internal fun AuthScreen(state: AppState, send: (Message) -> Unit) {
-    var register by rememberSaveable { mutableStateOf(false) }
     var email by rememberSaveable { mutableStateOf("") }
-    var name by rememberSaveable { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    val actionLabel = if (register) R.string.sign_up else R.string.sign_in
+    val challenge = state.emailChallenge
+    var code by remember(challenge?.id) { mutableStateOf("") }
+    var resendSeconds by remember(challenge?.id) {
+        val remaining = ((challenge?.resendAt ?: 0L) - SystemClock.elapsedRealtime()).coerceAtLeast(0)
+        mutableIntStateOf(((remaining + 999) / 1_000).toInt())
+    }
+    val codeFocus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(challenge) {
+        if (challenge != null) {
+            codeFocus.requestFocus()
+            do {
+                val remaining = (challenge.resendAt - SystemClock.elapsedRealtime()).coerceAtLeast(0)
+                resendSeconds = ((remaining + 999) / 1_000).toInt()
+                if (remaining > 0) delay(remaining % 1_000L + 1)
+            } while (resendSeconds > 0)
+        }
+    }
+
+    val busy = state.authBusy || state.profileBusy
+    val canSend = !busy && email.isNotBlank()
+    val canVerify = !busy && code.length == 6
+    fun requestCode() {
+        if (canSend) {
+            focusManager.clearFocus()
+            send(Message.RequestEmailCode(email.trim()))
+        }
+    }
+    fun verifyCode() {
+        if (canVerify) {
+            focusManager.clearFocus()
+            send(Message.VerifyEmailCode(code))
+        }
+    }
+
     ScreenColumn {
-        StudioHeader(if (register) R.string.registration_title else R.string.sign_in, R.string.account_subtitle)
+        if (challenge == null) {
+            StudioHeader(R.string.auth_title, R.string.auth_email_hint)
+        } else {
+            Heading(R.string.auth_confirm_title)
+        }
         Panel {
-            if (register) {
+            if (challenge == null) {
                 OutlinedTextField(
-                    name, { name = it.take(80) }, label = { Text(stringResource(R.string.display_name)) },
-                    modifier = Modifier.fillMaxWidth(), enabled = !state.profileBusy, singleLine = true,
+                    email, { email = it.take(254) }, label = { Text(stringResource(R.string.email)) },
+                    modifier = Modifier.fillMaxWidth(), enabled = !busy, singleLine = true,
                     shape = MaterialTheme.shapes.medium,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Go),
+                    keyboardActions = KeyboardActions(onGo = { requestCode() }),
+                )
+            } else {
+                Text(stringResource(R.string.auth_code_hint, challenge.email), style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(
+                    code, { code = it.filter { char -> char in '0'..'9' }.take(6) },
+                    label = { Text(stringResource(R.string.auth_code)) },
+                    modifier = Modifier.fillMaxWidth().focusRequester(codeFocus), enabled = !busy, singleLine = true,
+                    shape = MaterialTheme.shapes.medium,
+                    isError = state.authError == R.string.auth_invalid_code,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { verifyCode() }),
                 )
             }
-            OutlinedTextField(
-                email, { email = it.take(254) }, label = { Text(stringResource(R.string.email)) },
-                modifier = Modifier.fillMaxWidth(), enabled = !state.profileBusy, singleLine = true,
-                shape = MaterialTheme.shapes.medium,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-            )
-            OutlinedTextField(
-                password, { password = it.take(128) }, label = { Text(stringResource(R.string.password)) },
-                modifier = Modifier.fillMaxWidth(), enabled = !state.profileBusy, singleLine = true,
-                shape = MaterialTheme.shapes.medium,
-                visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-            )
-            state.profileError?.let { ErrorText(it) }
-            if (state.profileBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            PrimaryButton(
-                actionLabel,
-                enabled = !state.profileBusy && email.isNotBlank() && password.isNotEmpty() &&
-                    (!register || (name.isNotBlank() && password.length >= 8)),
-            ) { send(Message.Authenticate(email.trim(), password, name.trim().takeIf { register })) }
+            state.authError?.let { ErrorText(it) }
+            if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (challenge == null) {
+                PrimaryButton(R.string.auth_send_code, enabled = canSend) { requestCode() }
+            } else {
+                PrimaryButton(R.string.auth_confirm_code, enabled = canVerify) { verifyCode() }
+            }
         }
-        TextButton(
-            onClick = { register = !register }, enabled = !state.profileBusy,
-            modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = Space.touch),
-        ) {
-            Text(stringResource(if (register) R.string.have_account else R.string.need_account))
+        if (challenge != null) {
+            TextButton(
+                onClick = { send(Message.RequestEmailCode(challenge.email)) },
+                enabled = !busy && resendSeconds == 0,
+                modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = Space.touch),
+            ) {
+                Text(
+                    if (resendSeconds > 0) stringResource(R.string.auth_resend_countdown, resendSeconds)
+                    else stringResource(R.string.auth_resend_code),
+                )
+            }
+            TextButton(
+                onClick = { send(Message.ChangeAuthEmail) }, enabled = !busy,
+                modifier = Modifier.align(Alignment.CenterHorizontally).heightIn(min = Space.touch),
+            ) { Text(stringResource(R.string.auth_change_email)) }
         }
     }
 }

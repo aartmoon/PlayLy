@@ -1,0 +1,14 @@
+$ORIGIN playly.space.
+$TTL 300
+
+mail  IN A    46.39.251.207
+@     IN MX   10 mail.playly.space.
+@     IN TXT  "v=spf1 ip4:46.39.251.207 -all"
+_dmarc IN TXT "v=DMARC1; p=none"
+
+mail._domainkey	IN	TXT	( "v=DKIM1; h=sha256; k=rsa; "
+	  "p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA/gKcyOKqaaaLPSi07zuDBymd6fb9mu6n6KIN9ZX7Y8/98eToGKbIi+P9xtWHN3Gcrsn3mPMD8jSl+n6q3L83xksUwYkdjL5MvDNEwjM/PENzrYd18t5aANL0ELcZKHmhYweglw35euOOmck7DJZNoj0Cr7EuB7Fybd3pMqQhrKtufRkyO6EUs4jp0dJDndIAzZn5skaE6GMZOt"
+	  "j9KiqAG8qx67P+/5GaWOkNO5OHc0aW9erNb9dzsn00jDCQExFaPNfxru/JW+g/9Fcd3bNfVBPzPPhlgxjAuQFx4yqsnTp3wb4buDHg1rTyDfh2qna63e6zvAbdSV4GpvX/n1LeRQIDAQAB" )  ; ----- DKIM key mail for playly.space
+
+egt570p12tuklskb93mj-1._domainkey IN CNAME egt570p12tuklskb93mj-1.dkim.pstbx.ru.
+egt570p12tuklskb93mj-2._domainkey IN CNAME egt570p12tuklskb93mj-2.dkim.pstbx.ru.

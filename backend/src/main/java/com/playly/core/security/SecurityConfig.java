@@ -11,8 +11,6 @@ import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.crypto.password.Pbkdf2PasswordEncoder;
 import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
 import org.springframework.security.oauth2.jose.jws.MacAlgorithm;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
@@ -31,7 +29,7 @@ import javax.crypto.spec.SecretKeySpec;
 
 @Configuration
 public class SecurityConfig {
-    public static final String ISSUER = "playly-core";
+    public static final String ISSUER = "playly-core-email-auth";
 
     @Bean
     SecretKey jwtKey(@Value("${playly.auth.jwt-secret}") String secret) {
@@ -56,11 +54,6 @@ public class SecurityConfig {
     }
 
     @Bean
-    PasswordEncoder passwordEncoder() {
-        return Pbkdf2PasswordEncoder.defaultsForSpringSecurity_v5_8();
-    }
-
-    @Bean
     SecurityFilterChain security(HttpSecurity http, ObjectMapper json) throws Exception {
         var unauthorized = (org.springframework.security.web.AuthenticationEntryPoint) (request, response, error) -> {
             response.setStatus(HttpServletResponse.SC_UNAUTHORIZED);
@@ -72,7 +65,7 @@ public class SecurityConfig {
                 .requestCache(AbstractHttpConfigurer::disable)
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(routes -> routes
-                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/register", "/api/v1/auth/login",
+                        .requestMatchers(HttpMethod.POST, "/api/v1/auth/email/code", "/api/v1/auth/email/verify",
                                 "/api/v1/auth/refresh", "/api/v1/auth/logout").permitAll()
                         .requestMatchers(HttpMethod.PUT, "/api/v1/games/{gameId}/versions/{versionId}/play").permitAll()
                         .requestMatchers(HttpMethod.GET, "/actuator/health", "/api/v1/catalog/games",

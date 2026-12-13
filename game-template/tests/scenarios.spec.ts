@@ -22,10 +22,31 @@ test('all 50 scenarios render and accept touch in the full viewport', async ({ p
       await expect(canvas).toBeVisible()
       const viewport = page.viewportSize()!
       expect(await canvas.boundingBox()).toEqual({ x: 0, y: 0, ...viewport })
+      const backing = await canvas.evaluate((element: HTMLCanvasElement) => ({
+        width: element.width, height: element.height,
+      }))
+      expect(backing).toEqual({ width: viewport.width * 2, height: viewport.height * 2 })
       await page.touchscreen.tap(viewport.width / 2, viewport.height / 2)
       expect(errors).toEqual([])
     })
   }
+})
+
+test('keeps the high-density canvas and touch targets aligned on rotation', async ({ page }, testInfo) => {
+  test.skip(testInfo.project.name !== 'touch-portrait', 'Starts in portrait and rotates to landscape')
+  await page.goto('/scenarios.html?id=little-lights')
+  const canvas = page.locator('#game canvas')
+  await expect(canvas).toBeVisible()
+
+  const portrait = page.viewportSize()!
+  const rotated = { width: portrait.height, height: portrait.width }
+  await page.setViewportSize(rotated)
+  await expect.poll(() => canvas.evaluate((element: HTMLCanvasElement) => [element.width, element.height]))
+    .toEqual([rotated.width * 2, rotated.height * 2])
+  expect(await canvas.boundingBox()).toEqual({ x: 0, y: 0, ...rotated })
+
+  await tapCells(page, 3, [1, 4, 8])
+  await expect.poll(() => checkpoint(page)).toBe(1)
 })
 
 test('campaign unlocks, restores, retries and starts over', async ({ page }, testInfo) => {

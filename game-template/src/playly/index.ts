@@ -1,14 +1,54 @@
 import Phaser from 'phaser'
 import { spritesheet } from './sprites'
 
-// Logical pixels follow the CSS viewport without multiplying by device pixel ratio.
-export function createGame(config: Phaser.Types.Core.GameConfig): Phaser.Game {
-  return new Phaser.Game({
+/** Select once at launch. Cap density and framebuffer area so a phone can still render smoothly. */
+export function renderDensity(): number {
+  const screenArea = Math.max(1, window.screen.width * window.screen.height)
+  return Math.max(1, Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(3_000_000 / screenArea)))
+}
+
+/**
+ * With density > 1, Phaser's scale dimensions and raw pointer coordinates are in backing pixels.
+ * A screen-aligned scene can use a camera at origin (0, 0) with zoom = density, lay out in
+ * scale.width / density and scale.height / density, and map raw input with camera.getWorldPoint.
+ * The default uses Phaser's logical RESIZE mode for existing scenes.
+ */
+export function createGame(config: Phaser.Types.Core.GameConfig, density = 1): Phaser.Game {
+  const gameConfig: Phaser.Types.Core.GameConfig = {
     type: Phaser.AUTO,
     banner: false,
     ...config,
     parent: 'game',
     scale: { ...config.scale, mode: Phaser.Scale.RESIZE },
+  }
+  if (density <= 1) return new Phaser.Game(gameConfig)
+
+  const host = document.getElementById('game')
+  if (!host) throw new Error('The PlayLy game host is missing.')
+  const dimensions = () => ({
+    width: Math.max(1, Math.round(host.clientWidth * density)),
+    height: Math.max(1, Math.round(host.clientHeight * density)),
+  })
+  return new Phaser.Game({
+    ...gameConfig,
+    scale: {
+      ...config.scale, ...dimensions(), mode: Phaser.Scale.NONE, zoom: 1, autoCenter: Phaser.Scale.NO_CENTER,
+    },
+    callbacks: {
+      ...config.callbacks,
+      postBoot(game) {
+        game.canvas.style.width = '100%'
+        game.canvas.style.height = '100%'
+        game.scale.refresh()
+        const observer = new ResizeObserver(() => {
+          const { width, height } = dimensions()
+          if (width !== game.scale.width || height !== game.scale.height) game.scale.resize(width, height)
+        })
+        observer.observe(host)
+        game.events.once(Phaser.Core.Events.DESTROY, () => observer.disconnect())
+        config.callbacks?.postBoot?.(game)
+      },
+    },
   })
 }
 
@@ -37,6 +77,7 @@ export function hud(scene: Phaser.Scene, text: string): Phaser.GameObjects.Text 
   return scene.add.text(0, 0, text, {
     fontFamily: 'system-ui, sans-serif',
     fontSize: '18px',
+    resolution: renderDensity(),
     color: '#fff4e2',
   }).setDepth(10)
 }

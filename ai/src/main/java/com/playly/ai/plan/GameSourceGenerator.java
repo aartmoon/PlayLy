@@ -18,9 +18,14 @@ final class GameSourceGenerator {
             The trusted HTML shell provides the #game host. Implement the HUD and all interactive
             controls within Phaser. Do not create or query DOM controls.
             Start the game with createGame from the trusted SDK entry point (./playly from src/main.ts).
-            It uses WebGL with Canvas fallback and resizes the canvas to the full viewport. Keep the
-            SDK resize mode and lay out the world, HUD and touch targets on scene scale resize in
-            portrait and landscape. Keep the game legible and reachable in both orientations.
+            It uses WebGL with Canvas fallback and fills the viewport. Prefer the high-density path for
+            new games. Get density once from renderDensity() and pass it as the second argument to
+            createGame(config, density). Treat scale dimensions and raw pointer coordinates as backing
+            pixels in that mode. For a screen-aligned scene, set camera origin to (0, 0), set camera zoom
+            to density, divide scale dimensions by density for layout, and map raw pointer coordinates
+            with camera.getWorldPoint. See the supplied examples. Keep layout and touch targets usable
+            after resize in portrait and landscape. When an edit asks for sharper rendering, move its
+            scene to this path while keeping the existing camera framing and controls.
             Reuse SDK touchButton, hud, preloadSprites, sprites, gemAnimation and burst as appropriate.
             For a campaign with multiple levels or a request for persistent progress, use SDK
             loadCheckpoint(slot?) and saveCheckpoint(completedLevels, slot?) from the './playly'
@@ -31,8 +36,9 @@ final class GameSourceGenerator {
             Match the requested level count and rules. The offered scenario board already supports
             a levels array with separate settings for each level and an optional saveId.
             The SDK files already exist at build time. Never output or modify files under src/playly/.
-            Use the provided sprites where they fit the brief. Procedural art can extend them: choose
-            a coherent palette, foreground/background separation, readable typography and visible feedback.
+            Use the provided small sprites if the brief calls for pixel art. For smooth graphics, use
+            vector shapes or draw procedural textures at their display size or larger. Choose a coherent
+            palette, distinct foreground and background, readable text and visible feedback.
             Give the player an immediate goal, a complete gameplay loop, clear win or loss feedback
             where relevant, and an obvious way to replay. Treat examples as patterns, not requirements.
             Prefer reusable textures and bounded effects. Avoid creating objects or updating text every

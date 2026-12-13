@@ -1,5 +1,7 @@
 import Phaser from 'phaser'
-import { burst, createGame, gemAnimation, hud, preloadSprites, sprites, touchButton } from '../playly'
+import { burst, createGame, gemAnimation, hud, preloadSprites, renderDensity, sprites, touchButton } from '../playly'
+
+const density = renderDensity()
 
 class Meteor extends Phaser.Scene {
   private ship!: Phaser.GameObjects.Image
@@ -15,6 +17,7 @@ class Meteor extends Phaser.Scene {
   preload() { preloadSprites(this) }
 
   create() {
+    this.cameras.main.setOrigin(0, 0).setZoom(density)
     this.lane = 1
     this.points = 0
     this.fall = 0
@@ -31,8 +34,8 @@ class Meteor extends Phaser.Scene {
     this.input.keyboard?.on('keydown-LEFT', () => { this.lane = Math.max(0, this.lane - 1) })
     this.input.keyboard?.on('keydown-RIGHT', () => { this.lane = Math.min(2, this.lane + 1) })
     const layout = () => {
-      hint.setPosition(this.scale.width / 2, 54)
-      this.restart.setPosition(this.scale.width / 2, this.scale.height / 2)
+      hint.setPosition(this.scale.width / (2 * density), 54)
+      this.restart.setPosition(this.scale.width / (2 * density), this.scale.height / (2 * density))
     }
     layout()
     this.scale.on('resize', layout)
@@ -41,7 +44,8 @@ class Meteor extends Phaser.Scene {
 
   update(_time: number, delta: number) {
     if (this.ended) return
-    const { width, height } = this.scale
+    const width = this.scale.width / density
+    const height = this.scale.height / density
     const laneX = (lane: number) => (lane + 0.5) * width / 3
     const danger = this.points % 3
     const target = (danger + 1) % 3
@@ -65,4 +69,4 @@ class Meteor extends Phaser.Scene {
   }
 }
 
-createGame({ backgroundColor: '#101b32', pixelArt: true, scene: [Meteor] })
+createGame({ backgroundColor: '#101b32', pixelArt: true, scene: [Meteor] }, density)

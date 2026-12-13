@@ -1,6 +1,7 @@
 import Phaser from 'phaser'
-import { burst, createGame, hud, preloadSprites, sprites, touchButton } from '../playly'
+import { burst, createGame, hud, preloadSprites, renderDensity, sprites, touchButton } from '../playly'
 
+const density = renderDensity()
 const SIDE = 4
 const INITIAL_MOVES = [1, 4, 6, 9, 11]
 
@@ -8,6 +9,7 @@ class Mosaic extends Phaser.Scene {
   preload() { preloadSprites(this) }
 
   create() {
+    this.cameras.main.setOrigin(0, 0).setZoom(density)
     const state = Array.from({ length: SIDE * SIDE }, () => false)
     const title = hud(this, 'LUMEN GRID').setOrigin(0.5)
     const instructions = hud(this, 'Switch off every tile').setOrigin(0.5)
@@ -40,7 +42,8 @@ class Mosaic extends Phaser.Scene {
       tile.setTint(state[index] ? 0xffdf84 : 0x587a9a).setAlpha(state[index] ? 1 : 0.55)
     })
     const layout = () => {
-      const { width, height } = this.scale
+      const width = this.scale.width / density
+      const height = this.scale.height / density
       const step = Math.min(76, (width - 24) / SIDE, (height - 120) / SIDE)
       tiles.forEach((tile, index) => {
         tile.setPosition(width / 2 + (index % SIDE - 1.5) * step,
@@ -58,4 +61,4 @@ class Mosaic extends Phaser.Scene {
   }
 }
 
-createGame({ backgroundColor: '#172540', pixelArt: true, scene: [Mosaic] })
+createGame({ backgroundColor: '#172540', pixelArt: true, scene: [Mosaic] }, density)

@@ -1,5 +1,5 @@
 import Phaser from 'phaser'
-import { createGame, hud, loadCheckpoint, saveCheckpoint, touchButton } from '../playly'
+import { createGame, hud, loadCheckpoint, renderDensity, saveCheckpoint, touchButton } from '../playly'
 
 export const SIZE = 360
 export const ink = { floor: 0x142438, wall: 0x334c61, text: 0xf0f5ff, gold: 0xffcb70, danger: 0xff7183 }
@@ -54,6 +54,7 @@ const keys: Record<string, Move> = {
 export async function play<T extends Theme>(
   config: T | Campaign<T>, setup: (level: T, finish: (outcome: Outcome) => void) => Level,
 ): Promise<Phaser.Game> {
+  const density = renderDensity()
   const campaign = 'levels' in config ? config : undefined
   const levels = campaign ? campaign.levels : [config as T]
   if (!levels.length || levels.length > 9999) throw new RangeError('Provide between 1 and 9999 levels')
@@ -78,6 +79,7 @@ export async function play<T extends Theme>(
     private zoom = 1
 
     create(): void {
+      this.cameras.main.setOrigin(0, 0).setZoom(density)
       this.frame = this.add.graphics()
       this.title = hud(this, config.title).setOrigin(0.5).setFontStyle('bold')
       this.goal = hud(this, '').setOrigin(0.5).setFontSize(14)
@@ -153,7 +155,8 @@ export async function play<T extends Theme>(
     }
 
     private layout(): void {
-      const { width, height } = this.scale
+      const width = this.scale.width / density
+      const height = this.scale.height / density
       this.zoom = Math.max(0.1, Math.min((width - 24) / SIZE, (height - 160) / SIZE, 1.65))
       const span = SIZE * this.zoom
       this.origin = { x: (width - span) / 2, y: 86 + Math.max(0, (height - 160 - span) / 2) }
@@ -171,7 +174,8 @@ export async function play<T extends Theme>(
     }
 
     private press(pointer: Phaser.Input.Pointer): void {
-      const p = { x: (pointer.x - this.origin.x) / this.zoom, y: (pointer.y - this.origin.y) / this.zoom }
+      const world = this.cameras.main.getWorldPoint(pointer.x, pointer.y)
+      const p = { x: (world.x - this.origin.x) / this.zoom, y: (world.y - this.origin.y) / this.zoom }
       if (!inside(p, SIZE)) return
       if (this.outcome) {
         void this.continue()
@@ -211,5 +215,5 @@ export async function play<T extends Theme>(
     }
   }
 
-  return createGame({ backgroundColor: '#0a1422', input: { activePointers: 2 }, scene: Scenario })
+  return createGame({ backgroundColor: '#0a1422', input: { activePointers: 2 }, scene: Scenario }, density)
 }

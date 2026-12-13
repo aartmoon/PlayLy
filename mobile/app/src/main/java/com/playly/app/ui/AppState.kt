@@ -47,6 +47,7 @@ data class GenerationUi(
     val progress: GenerationProgress? = null,
     val coinsReserved: Int = 0,
     val coinsSpent: Int? = null,
+    val coverUrl: String? = null,
 ) {
     fun withStatus(value: GenerationStatus, version: Int? = null) = copy(
         status = value.status,
@@ -61,6 +62,7 @@ data class GenerationUi(
         progress = value.progress,
         coinsReserved = value.coinsReserved,
         coinsSpent = value.coinsSpent,
+        coverUrl = value.coverUrl,
     )
 }
 

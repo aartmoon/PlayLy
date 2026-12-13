@@ -6,6 +6,7 @@ import com.playly.core.games.GameModels.Game;
 import com.playly.core.games.GameModels.GameStats;
 import com.playly.core.games.GameModels.Publication;
 import com.playly.core.games.GameModels.RatingSummary;
+import com.playly.core.storage.GameStorage;
 import com.playly.core.web.ApiProblem;
 import com.playly.core.web.Pages;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -18,6 +19,9 @@ import java.util.UUID;
 class GameRepository {
     private static final String GAME_FIELDS = """
             g.*, u.display_name,
+                (SELECT v.manifest->'cover'->>'key' FROM game_versions v
+                 WHERE v.game_id = g.id AND (v.id = g.published_version_id OR g.published_version_id IS NULL)
+                 ORDER BY v.number DESC LIMIT 1) AS cover_key,
                 (SELECT avg(r.score)::double precision FROM ratings r WHERE r.game_id = g.id) AS rating_average,
                 (SELECT count(*) FROM ratings r WHERE r.game_id = g.id) AS rating_count,
                 (SELECT count(*) FROM game_players p WHERE p.game_id = g.id) AS player_count,
@@ -28,14 +32,17 @@ class GameRepository {
     private static final String GAME_SELECT = "SELECT " + GAME_FIELDS + GAME_FROM;
     private final JdbcClient db;
 
-    GameRepository(JdbcClient db) {
+    private final GameStorage storage;
+
+    GameRepository(JdbcClient db, GameStorage storage) {
         this.db = db;
+        this.storage = storage;
     }
 
     Game get(UUID id, UUID viewer) {
         return db.sql(GAME_SELECT + " WHERE g.id = :id AND (g.owner_id = :viewer OR g.published_version_id IS NOT NULL)")
                 .param("id", id).param("viewer", viewer, java.sql.Types.OTHER)
-                .query(GameRepository::game).optional().orElseThrow(ApiProblem::missing);
+                .query(this::game).optional().orElseThrow(ApiProblem::missing);
     }
 
     Pages.Page<Game> ownGames(UUID owner, String cursor, int limit) {
@@ -46,7 +53,7 @@ class GameRepository {
                 + " ORDER BY g.updated_at DESC, g.id DESC LIMIT :limit")
                 .param("owner", owner).param("viewer", owner).param("limit", limit + 1);
         if (position != null) statement.param("time", position.time()).param("id", position.id());
-        return Pages.page(statement.query(GameRepository::game).list(), limit, scope,
+        return Pages.page(statement.query(this::game).list(), limit, scope,
                 game -> game.updatedAt() + "/" + game.id());
     }
 
@@ -60,7 +67,7 @@ class GameRepository {
                 .param("viewer", viewer, java.sql.Types.OTHER).param("limit", limit + 1);
         if (search != null) statement.param("q", search);
         if (position != null) statement.param("time", position.time()).param("id", position.id());
-        return Pages.page(statement.query(GameRepository::game).list(), limit, scope,
+        return Pages.page(statement.query(this::game).list(), limit, scope,
                 game -> game.publication().publishedAt() + "/" + game.id());
     }
 
@@ -100,7 +107,7 @@ class GameRepository {
                 .param("id", game).query(Access.class).optional().orElseThrow(ApiProblem::missing);
     }
 
-    private static Game game(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
+    private Game game(java.sql.ResultSet rs, int row) throws java.sql.SQLException {
         UUID id = rs.getObject("id", UUID.class);
         UUID owner = rs.getObject("owner_id", UUID.class);
         UUID published = rs.getObject("published_version_id", UUID.class);
@@ -109,7 +116,7 @@ class GameRepository {
                 rs.getString("title"), rs.getString("description"), published == null ? "DRAFT" : "PUBLISHED",
                 publication, new RatingSummary(rs.getObject("rating_average", Double.class), rs.getLong("rating_count")),
                 new GameStats(rs.getLong("player_count"), rs.getLong("favorite_count")), rs.getBoolean("favorited"),
-                rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class));
+                rs.getObject("created_at", OffsetDateTime.class), rs.getObject("updated_at", OffsetDateTime.class), storage.coverUrl(rs.getString("cover_key")));
     }
 
     void insert(UUID id, UUID owner, String title, String description) {

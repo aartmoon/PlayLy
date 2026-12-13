@@ -37,9 +37,10 @@ final class GenerationStorage implements AutoCloseable {
     record Reference(String bucket, String key) {}
     record StoredFile(String path, String bucket, String key, String mediaType, long sizeBytes, String sha256) {}
     record Manifest(String gameSpecVersion, String runtimeVersion, StoredFile gameSpec, List<StoredFile> assets,
-                    StoredFile sourceArchive, StoredFile validationReport, String reportSignature) {}
+                    StoredFile sourceArchive, StoredFile validationReport, String reportSignature, StoredFile cover) {}
     record Report(String artifactSha256, String sourceSha256, String attemptId, String traceId, String validatedAt,
-                  String policyVersion, String rubricVersion, String toolchainVersion, Map<String, Double> checks) {}
+                  String policyVersion, String rubricVersion, String toolchainVersion, Map<String, Double> checks,
+                  String coverSha256) {}
 
     private final S3Client s3;
     private final String bucket = env("S3_GAME_BUCKET", "playly-games");
@@ -91,12 +92,13 @@ final class GenerationStorage implements AutoCloseable {
             }
         }
         var archive = file(prefix, "source.json", "private/source.json", build.sources());
+        var cover = file(prefix, "cover.jpg", "preview/cover.jpg", build.coverJpeg());
         var report = new Report(build.artifactSha256(), build.sourceSha256(), attempt, traceId,
                 Instant.now().toString(), GenerationPipeline.POLICY_VERSION, GenerationPipeline.RUBRIC_VERSION,
-                GenerationPipeline.TOOLCHAIN_VERSION, build.checks());
+                GenerationPipeline.TOOLCHAIN_VERSION, build.checks(), cover.sha256());
         byte[] reportBytes = jsonBytes(report);
         var validation = file(prefix, "validation.json", "private/validation.json", reportBytes);
-        var manifest = new Manifest("2.0", "2.0.0", spec, List.copyOf(assets), archive, validation, sign(reportBytes));
+        var manifest = new Manifest("2.0", "2.0.0", spec, List.copyOf(assets), archive, validation, sign(reportBytes), cover);
         return put(prefix + "manifest.json", "application/json", jsonBytes(manifest), false);
     }
 

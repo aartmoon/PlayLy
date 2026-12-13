@@ -56,6 +56,7 @@ class GenerationService {
             return accepted;
         }
 
+        wallets.requireAvailableMode(mode);
         if (admissions.hasActiveJob(game)) {
             throw ApiProblem.conflict("GENERATION_IN_PROGRESS", "A generation is already in progress");
         }

@@ -51,15 +51,33 @@ class WebPackageAdmissionTest {
         var mac = Mac.getInstance("HmacSHA256");
         mac.init(new SecretKeySpec(key.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
         String signature = HexFormat.of().formatHex(mac.doFinal(report));
-        var valid = new Manifest("2.0", "2.0.0", descriptor, List.of(html, js), source, validation, signature);
+        var valid = new Manifest("2.0", "2.0.0", descriptor, List.of(html, js), source, validation, signature, null);
         assertDoesNotThrow(() -> admission.check(valid, prefix, List.of(descriptor, js, html)));
 
-        var wrongSignature = new Manifest("2.0", "2.0.0", descriptor, List.of(html, js), source, validation, "0".repeat(64));
+        var wrongSignature = new Manifest("2.0", "2.0.0", descriptor, List.of(html, js), source, validation, "0".repeat(64), null);
         assertThrows(InvalidPackage.class, () -> admission.check(wrongSignature, prefix, List.of(descriptor, html, js)));
 
         var modified = file(storage, prefix, "public/game.js", "game.js", "application/javascript", new byte[]{4});
-        var wrongArtifact = new Manifest("2.0", "2.0.0", descriptor, List.of(html, modified), source, validation, signature);
+        var wrongArtifact = new Manifest("2.0", "2.0.0", descriptor, List.of(html, modified), source, validation, signature, null);
         assertThrows(InvalidPackage.class, () -> admission.check(wrongArtifact, prefix, List.of(descriptor, modified, html)));
+
+        var cover = file(storage, prefix, "preview/cover.jpg", "cover.jpg", "image/jpeg",
+                new byte[]{(byte) 0xff, (byte) 0xd8, (byte) 0xff});
+        var signedCoverReport = json.readTree(report).asObject();
+        signedCoverReport.put("coverSha256", cover.sha256());
+        byte[] reportWithCover = json.writeValueAsBytes(signedCoverReport);
+        var validationWithCover = file(storage, prefix, "private/validation.json", "validation.json",
+                "application/json", reportWithCover);
+        var signatureWithCover = HexFormat.of().formatHex(mac.doFinal(reportWithCover));
+        var withCover = new Manifest("2.0", "2.0.0", descriptor, List.of(html, js), source,
+                validationWithCover, signatureWithCover, cover);
+        assertDoesNotThrow(() -> admission.check(withCover, prefix, List.of(descriptor, js, html)));
+
+        var changedCover = file(storage, prefix, "preview/cover.jpg", "cover.jpg", "image/jpeg",
+                new byte[]{(byte) 0xff, (byte) 0xd8, (byte) 0xff, 1});
+        var withChangedCover = new Manifest("2.0", "2.0.0", descriptor, List.of(html, js), source,
+                validationWithCover, signatureWithCover, changedCover);
+        assertThrows(InvalidPackage.class, () -> admission.check(withChangedCover, prefix, List.of(descriptor, js, html)));
     }
 
     private static StoredFile file(GameStorage storage, String prefix, String key, String path, String type, byte[] data)

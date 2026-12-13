@@ -62,3 +62,67 @@ export function burst(scene: Phaser.Scene, x: number, y: number): void {
   particles.once(Phaser.GameObjects.Particles.Events.COMPLETE, () => particles.destroy())
   particles.explode(8)
 }
+
+const checkpointSlot = /^[a-z0-9][a-z0-9_-]{0,47}$/
+const checkpointStore = 'levels'
+const maxCheckpoint = 9999
+
+function openCheckpoints(): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const request = window.indexedDB.open('playly-checkpoints', 1)
+    request.onupgradeneeded = () => { request.result.createObjectStore(checkpointStore) }
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+}
+
+function validCheckpoint(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= maxCheckpoint
+}
+
+/** Number of completed levels in this game version. Returns 0 when there is no usable save. */
+export async function loadCheckpoint(slot = 'campaign'): Promise<number> {
+  if (!checkpointSlot.test(slot)) return 0
+  let database: IDBDatabase | undefined
+  try {
+    database = await openCheckpoints()
+    const request = database.transaction(checkpointStore).objectStore(checkpointStore).get(slot)
+    const value: unknown = await new Promise((resolve, reject) => {
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    return validCheckpoint(value) ? value : 0
+  } catch {
+    return 0
+  } finally {
+    database?.close()
+  }
+}
+
+/** Advance a saved checkpoint, or save 0 when the player starts over. Resolves after commit. */
+export async function saveCheckpoint(completedLevels: number, slot = 'campaign'): Promise<boolean> {
+  if (!checkpointSlot.test(slot) || !validCheckpoint(completedLevels)) return false
+  let database: IDBDatabase | undefined
+  try {
+    database = await openCheckpoints()
+    const transaction = database.transaction(checkpointStore, 'readwrite', { durability: 'strict' })
+    const store = transaction.objectStore(checkpointStore)
+    return await new Promise(resolve => {
+      transaction.oncomplete = () => resolve(true)
+      transaction.onabort = () => resolve(false)
+      if (completedLevels === 0) {
+        store.delete(slot)
+      } else {
+        const previous = store.get(slot)
+        previous.onsuccess = () => {
+          const value: unknown = previous.result
+          if (!validCheckpoint(value) || completedLevels > value) store.put(completedLevels, slot)
+        }
+      }
+    })
+  } catch {
+    return false
+  } finally {
+    database?.close()
+  }
+}

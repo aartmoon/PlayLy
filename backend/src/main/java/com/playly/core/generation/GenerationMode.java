@@ -7,7 +7,13 @@ import java.net.URI;
 public enum GenerationMode {
     ECONOM, BASE, PLUS, PREMIUM;
 
+    public boolean enabled(Environment config) {
+        return this == ECONOM || this == BASE
+                || config.getProperty("PLAYLY_EXTENDED_GENERATION_ENABLED", Boolean.class, false);
+    }
+
     public boolean configured(Environment config) {
+        if (!enabled(config)) return false;
         if (!present(config, "PLAYLY_CLOUDRU_CONFIGURED") && !present(config, "PLAYLY_CLOUDRU_API_KEY")) return false;
         return switch (this) {
             case ECONOM -> true;

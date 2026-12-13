@@ -76,6 +76,10 @@ tasks.processResources {
     from("../game-template/src/examples") {
         into("game/examples")
     }
+    from("../game-template/src/scenarios") {
+        include("*.ts", "catalog.json")
+        into("game/scenarios")
+    }
     from("../game-template/src/playly/index.ts") {
         into("game/sdk")
     }

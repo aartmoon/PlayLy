@@ -92,13 +92,13 @@ internal fun CatalogScreen(state: AppState, send: (Message) -> Unit) {
         }
         spotlight?.let { game ->
             item(key = game.id, contentType = "spotlight") {
-                GameCard(game.title, game.author.displayName, game.id.hashCode(), game.rating.average, game.rating.count, stats = game.stats) {
+                GameCard(game.title, game.author.displayName, game.id.hashCode(), game.rating.average, game.rating.count, stats = game.stats, coverUrl = game.coverUrl) {
                     send(Message.OpenGame(game))
                 }
             }
         }
         items(if (spotlight == null) feed.games else feed.games.drop(1), key = { it.id }, contentType = { "game" }) {
-            GameRow(it.title, it.author.displayName, it.id.hashCode(), it.rating.average, it.rating.count, stats = it.stats) {
+            GameRow(it.title, it.author.displayName, it.id.hashCode(), it.rating.average, it.rating.count, stats = it.stats, coverUrl = it.coverUrl) {
                 send(Message.OpenGame(it))
             }
         }
@@ -132,7 +132,7 @@ internal fun FavoritesScreen(state: AppState, send: (Message) -> Unit) {
         }
         items(feed.games, key = { it.id }) { game ->
             GameRow(game.title, game.author.displayName, game.id.hashCode(), game.rating.average, game.rating.count,
-                stats = game.stats) { send(Message.OpenGame(game)) }
+                stats = game.stats, coverUrl = game.coverUrl) { send(Message.OpenGame(game)) }
         }
         if (feed.loading) item { BusyState() }
         feed.error?.let { error ->
@@ -184,7 +184,7 @@ internal fun MyGamesScreen(state: AppState, send: (Message) -> Unit) {
             }
             items(feed.games, key = { it.id }) { game ->
                 val status = if (game.publication == null) R.string.draft else R.string.published
-                GameRow(game.title, stringResource(status), game.id.hashCode(), game.rating.average, game.rating.count) {
+                GameRow(game.title, stringResource(status), game.id.hashCode(), game.rating.average, game.rating.count, coverUrl = game.coverUrl) {
                     send(Message.OpenGame(game))
                 }
             }
@@ -204,12 +204,13 @@ internal fun GameCard(
     rating: Double? = null,
     ratingCount: Long = 0,
     stats: PlayStats? = null,
+    coverUrl: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val shape = MaterialTheme.shapes.extraLarge
     val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
     val content: @Composable ColumnScope.() -> Unit = {
-        CoverArt(cover, Modifier.fillMaxWidth().aspectRatio(1.85f))
+        GameCover(coverUrl, cover, Modifier.fillMaxWidth().aspectRatio(1.85f))
         Row(
             Modifier.fillMaxWidth().padding(Space.lg),
             verticalAlignment = Alignment.CenterVertically,
@@ -231,6 +232,7 @@ private fun GameRow(
     rating: Double? = null,
     ratingCount: Long = 0,
     stats: PlayStats? = null,
+    coverUrl: String? = null,
     onClick: (() -> Unit)? = null,
 ) {
     val colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
@@ -240,7 +242,7 @@ private fun GameRow(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(Space.md),
         ) {
-            CoverArt(cover, Modifier.size(width = Space.thumbnailWidth, height = Space.action).clip(MaterialTheme.shapes.small))
+            GameCover(coverUrl, cover, Modifier.size(width = Space.thumbnailWidth, height = Space.action).clip(MaterialTheme.shapes.small))
             GameCaption(title, byline, rating, ratingCount, Modifier.weight(1f), stats = stats)
             if (onClick != null) Icon(Icons.AutoMirrored.Outlined.ArrowForward, null, Modifier.padding(end = Space.sm))
         }

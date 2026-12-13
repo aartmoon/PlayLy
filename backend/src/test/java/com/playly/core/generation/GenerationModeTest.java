@@ -27,6 +27,10 @@ class GenerationModeTest {
 
         config.setProperty("PLAYLY_CLOUDRU_CONFIGURED", "true");
         assertTrue(GenerationMode.BASE.configured(config));
+        assertFalse(GenerationMode.PLUS.configured(config));
+        assertFalse(GenerationMode.PREMIUM.configured(config));
+
+        config.setProperty("PLAYLY_EXTENDED_GENERATION_ENABLED", "true");
         assertTrue(GenerationMode.PLUS.configured(config));
         assertTrue(GenerationMode.PREMIUM.configured(config));
     }

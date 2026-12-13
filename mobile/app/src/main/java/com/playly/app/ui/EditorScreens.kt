@@ -99,7 +99,7 @@ internal fun EditorScreen(editor: Editor, wallet: CoinWallet?, hasGeneration: Bo
         PrimaryButton(
             if (editor.baseVersion == null) R.string.create_game else R.string.edit_game,
             enabled = !editor.sending && editor.title.isNotBlank() && editor.prompt.isNotBlank() &&
-                (wallet?.availableModes?.contains(editor.mode) != false || editor.key != null || hasGeneration),
+                (editor.mode in (wallet?.availableModes ?: ModelMode.defaultModes) || editor.key != null || hasGeneration),
             icon = if (editor.baseVersion == null) Icons.Outlined.Add else null,
         ) { send(Message.Submit(UUID.randomUUID())) }
         Spacer(Modifier.height(Space.sm))
@@ -115,11 +115,12 @@ private fun ModePicker(editor: Editor, wallet: CoinWallet?, send: (Message) -> U
             Text(stringResource(R.string.wallet_balance, NumberFormat.getIntegerInstance().format(it.balance)),
                 style = MaterialTheme.typography.titleMedium)
         }
+        val modes = wallet?.availableModes ?: ModelMode.defaultModes
+        if (modes.isEmpty()) Text(stringResource(R.string.generation_mode_unavailable))
         Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-            ModelMode.entries.forEach { mode ->
+            modes.forEach { mode ->
                 val selected = mode == editor.mode
-                val available = wallet?.availableModes?.contains(mode) != false
-                val enabled = !editor.sending && available
+                val enabled = !editor.sending
                 val choice = mode.presentation
                 Surface(
                     modifier = Modifier.fillMaxWidth().selectable(
@@ -141,7 +142,6 @@ private fun ModePicker(editor: Editor, wallet: CoinWallet?, send: (Message) -> U
                             Text(stringResource(choice.model), style = MaterialTheme.typography.bodyMedium)
                         }
                         val price = when {
-                            !available -> stringResource(R.string.mode_unavailable)
                             choice.mockCost == 0 -> stringResource(R.string.mode_free)
                             wallet?.mockModels == true -> stringResource(R.string.mode_price, choice.mockCost)
                             else -> stringResource(R.string.mode_metered)
@@ -241,7 +241,7 @@ internal fun GenerationScreen(generation: GenerationUi, send: (Message) -> Unit)
             val play = { send(Message.Play(PlayRequest(generation.ticket.gameId, version))) }
             PrimaryButton(R.string.play, icon = Icons.Outlined.PlayArrow, action = play)
             Box(Modifier.fillMaxWidth().aspectRatio(1.6f).clip(MaterialTheme.shapes.medium), contentAlignment = Alignment.Center) {
-                CoverArt(generation.ticket.gameId.hashCode(), Modifier.matchParentSize())
+                GameCover(generation.coverUrl, generation.ticket.gameId.hashCode(), Modifier.matchParentSize())
                 FilledTonalIconButton(onClick = play, modifier = Modifier.size(Space.touch)) {
                     Icon(Icons.Outlined.PlayArrow, stringResource(R.string.play))
                 }

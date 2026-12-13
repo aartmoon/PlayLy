@@ -55,6 +55,10 @@ final class MeteredModels {
                 "GigaChat/GigaChat-4-708B-A41", key);
     }
 
+    static boolean extendedGenerationEnabled() {
+        return Boolean.parseBoolean(env("PLAYLY_EXTENDED_GENERATION_ENABLED"));
+    }
+
     static Map<Mode, Generator> configured(HttpClient http, ChatCompletionsClient gigachat) throws IOException {
         var models = new EnumMap<Mode, Generator>(Mode.class);
         models.put(Mode.ECONOM, gigachat(gigachat));
@@ -63,7 +67,7 @@ final class MeteredModels {
         if (!endpoint.isBlank()) {
             if (isRouterAi(URI.create(endpoint))) {
                 models.putAll(routerModels(id ->
-                        ChatCompletionsClient.fromEnvironment(http, "generateGame", SCHEMA, "PLAYLY_LLM", id)));
+                        ChatCompletionsClient.fromEnvironment(http, "generateGame", SCHEMA, "PLAYLY_LLM", id), extendedGenerationEnabled()));
             } else {
                 var client = ChatCompletionsClient.fromEnvironment(http, "generateGame", SCHEMA);
                 Set<LocalDate> holidays = Arrays.stream(env("PLAYLY_DEEPSEEK_OFF_PEAK_DATES").split(","))
@@ -81,9 +85,10 @@ final class MeteredModels {
         return Map.copyOf(models);
     }
 
-    static Map<Mode, Generator> routerModels(RouterClient router) throws IOException {
+    static Map<Mode, Generator> routerModels(RouterClient router, boolean extendedEnabled) throws IOException {
         var models = new EnumMap<Mode, Generator>(Mode.class);
         for (var model : RouterModel.values()) {
+            if (!extendedEnabled && model.mode != Mode.BASE) continue;
             var client = router.forModel(model.id);
             models.put(model.mode, (instructions, context, budget) -> {
                 var response = client.completeMetered(instructions, context, model.completionLimit, false);

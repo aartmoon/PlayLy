@@ -12,7 +12,7 @@ final class GenerationModels {
     record Generation(UUID id, UUID gameId, String prompt, UUID baseVersionId, String status, OffsetDateTime deadlineAt,
                       UUID resultVersionId, Failure error, OffsetDateTime createdAt, OffsetDateTime updatedAt,
                       OffsetDateTime finishedAt, GenerationMode mode, int coinsReserved, Integer coinsSpent,
-                      GenerationProgress.Progress progress) {}
+                      GenerationProgress.Progress progress, String coverUrl) {}
 
     record Target(UUID gameId, String gameSpecVersion, String runtimeVersion, OffsetDateTime finishedAt,
                   boolean usageBilling) {}

@@ -1,0 +1,102 @@
+{
+  "rooms": {
+    "aliases": ["комнат", "лабиринт", "подземель", "maze", "rooms", "dungeon"],
+    "scenarios": [
+      {"id": "coin-rooms", "aliases": ["монеты в комнатах", "coin rooms"], "config": {"title": "Монеты по комнатам", "accent": 7593462, "saveId": "coin-rooms", "levels": [{"title": "Монеты по комнатам", "accent": 7593462, "rooms": [["S..o..", ".##...", "....#.", ".o#...", "..#...", ".....>"], ["<.....", ".#o#..", ".#.#..", "...#..", "..o...", ".....E"]], "backtrack": false}, {"title": "Садовый лабиринт", "accent": 16756601, "rooms": [["S.#..o", "..#.##", "..#...", "..###.", "..#...", "o....E"]], "backtrack": false}, {"title": "Архив фонарей", "accent": 13347071, "rooms": [["S.#.o.", "..#.#.", "..#.#.", "......", ".#.#..", ".....>"], ["<.o...", ".###..", "....#.", ".##...", ".o..#.", ".....>"], ["<...#.", ".#....", "..##..", ".o..#.", ".##...", "....oE"]], "backtrack": true}]}},
+      {"id": "garden-maze", "aliases": ["садовый лабиринт", "garden maze"], "config": {"title": "Садовый лабиринт", "accent": 16756601, "rooms": [["S.#..o", "..#.##", "..#...", "..###.", "..#...", "o....E"]], "backtrack": false}},
+      {"id": "lost-library", "aliases": ["библиотек", "архив", "library"], "config": {"title": "Архив фонарей", "accent": 13347071, "rooms": [["S.#.o.", "..#.#.", "..#.#.", "......", ".#.#..", ".....>"], ["<.o...", ".###..", "....#.", ".##...", ".o..#.", ".....>"], ["<...#.", ".#....", "..##..", ".o..#.", ".##...", "....oE"]], "backtrack": true}},
+      {"id": "cave-crystals", "aliases": ["пещер", "cave", "crystal cave"], "config": {"title": "Пещеры кристаллов", "accent": 8842665, "rooms": [["S..#...", ".#.#.o.", ".#.....", ".#####.", ".......", ".o..#..", "......>"], ["<...#..", ".##.#o.", "....#..", ".##....", "...###.", "o......", "......E"]], "backtrack": false}},
+      {"id": "island-keys", "aliases": ["островн лабиринт", "island maze", "island keys"], "config": {"title": "Ключи острова", "accent": 16753863, "rooms": [["S..#...", ".o.#.#.", "...#...", ".#...#.", ".#####.", ".......", "......>"], ["<.....o", ".#####.", ".....#.", ".###.#.", "...#.#.", "...#...", "......>"], ["<..#...", ".#.#.o.", ".#.....", ".#.###.", ".....#.", ".###.#.", "o.....E"]], "backtrack": true}}
+    ]
+  },
+  "platformer": {
+    "aliases": ["платформер", "платформ", "platformer", "platforms", "прыгает по платформ", "jump across platforms"],
+    "scenarios": [
+      {"id": "coin-platformer", "aliases": ["монетный платформер", "coin platformer"], "config": {"title": "Монетные ступени", "accent": 7593462, "saveId": "coin-platformer", "levels": [{"title": "Монетные ступени", "accent": 7593462, "platforms": [{"x": 65, "y": 275, "width": 68}, {"x": 155, "y": 228, "width": 70}, {"x": 249, "y": 183, "width": 70}], "coins": [{"x": 99, "y": 256}, {"x": 190, "y": 209}, {"x": 284, "y": 164}], "exit": {"x": 329, "y": 313}, "jump": 283}, {"title": "Облачные ступени", "accent": 16756601, "platforms": [{"x": 28, "y": 259, "width": 80}, {"x": 119, "y": 199, "width": 70}, {"x": 206, "y": 139, "width": 70}, {"x": 287, "y": 109, "width": 66}], "coins": [{"x": 68, "y": 240}, {"x": 154, "y": 180}, {"x": 241, "y": 120}, {"x": 320, "y": 90}], "exit": {"x": 333, "y": 313}, "jump": 302}, {"title": "Грибные мостики", "accent": 13347071, "platforms": [{"x": 62, "y": 290, "width": 49}, {"x": 132, "y": 232, "width": 51}, {"x": 210, "y": 272, "width": 48}, {"x": 277, "y": 218, "width": 58}], "coins": [{"x": 86, "y": 271}, {"x": 157, "y": 213}, {"x": 234, "y": 253}, {"x": 306, "y": 199}], "exit": {"x": 336, "y": 313}, "jump": 275}]}},
+      {"id": "cloud-steps", "aliases": ["облак", "cloud", "небесн платформ"], "config": {"title": "Облачные ступени", "accent": 16756601, "platforms": [{"x": 28, "y": 259, "width": 80}, {"x": 119, "y": 199, "width": 70}, {"x": 206, "y": 139, "width": 70}, {"x": 287, "y": 109, "width": 66}], "coins": [{"x": 68, "y": 240}, {"x": 154, "y": 180}, {"x": 241, "y": 120}, {"x": 320, "y": 90}], "exit": {"x": 333, "y": 313}, "jump": 302}},
+      {"id": "mushroom-jumps", "aliases": ["гриб", "mushroom"], "config": {"title": "Грибные мостики", "accent": 13347071, "platforms": [{"x": 62, "y": 290, "width": 49}, {"x": 132, "y": 232, "width": 51}, {"x": 210, "y": 272, "width": 48}, {"x": 277, "y": 218, "width": 58}], "coins": [{"x": 86, "y": 271}, {"x": 157, "y": 213}, {"x": 234, "y": 253}, {"x": 306, "y": 199}], "exit": {"x": 336, "y": 313}, "jump": 275}},
+      {"id": "rooftop-scout", "aliases": ["крыш", "rooftop"], "config": {"title": "Прогулка по крышам", "accent": 8842665, "platforms": [{"x": 76, "y": 278, "width": 75}, {"x": 180, "y": 216, "width": 76}, {"x": 270, "y": 159, "width": 68}], "coins": [{"x": 113, "y": 259}, {"x": 218, "y": 197}, {"x": 304, "y": 140}], "exit": {"x": 314, "y": 313}, "jump": 290}},
+      {"id": "ice-ledges", "aliases": ["ледян платформ", "ice platformer", "ice ledges"], "config": {"title": "Ледяные уступы", "accent": 16753863, "platforms": [{"x": 34, "y": 264, "width": 55}, {"x": 110, "y": 203, "width": 52}, {"x": 195, "y": 142, "width": 54}, {"x": 281, "y": 87, "width": 56}], "coins": [{"x": 61, "y": 245}, {"x": 136, "y": 184}, {"x": 222, "y": 123}, {"x": 309, "y": 68}], "exit": {"x": 334, "y": 313}, "jump": 298}}
+    ]
+  },
+  "runner": {
+    "aliases": ["раннер", "беги", "бегун", "runner", "endless runner", "перепрыг", "jump over obstacles"],
+    "scenarios": [
+      {"id": "park-run", "aliases": ["парк", "park run"], "config": {"title": "Бег по парку", "accent": 7593462, "saveId": "park-run", "levels": [{"title": "Бег по парку", "accent": 7593462, "obstacles": [200, 372, 550, 720, 903], "speed": 151, "jump": 266}, {"title": "Тропа в пустыне", "accent": 16756601, "obstacles": [210, 395, 560, 780, 951, 1120], "speed": 170, "jump": 282}, {"title": "Лунный забег", "accent": 13347071, "obstacles": [230, 446, 672, 898, 1127, 1364], "speed": 188, "jump": 310}]}},
+      {"id": "desert-run", "aliases": ["пустын", "desert run"], "config": {"title": "Тропа в пустыне", "accent": 16756601, "obstacles": [210, 395, 560, 780, 951, 1120], "speed": 170, "jump": 282}},
+      {"id": "moon-run", "aliases": ["лунн забег", "moon run"], "config": {"title": "Лунный забег", "accent": 13347071, "obstacles": [230, 446, 672, 898, 1127, 1364], "speed": 188, "jump": 310}},
+      {"id": "night-dash", "aliases": ["ночн забег", "night dash"], "config": {"title": "Ночной забег", "accent": 8842665, "obstacles": [220, 402, 583, 779, 995, 1185, 1402], "speed": 190, "jump": 271}},
+      {"id": "forest-sprint", "aliases": ["лесн забег", "forest sprint"], "config": {"title": "Лесной спринт", "accent": 16753863, "obstacles": [225, 427, 636, 832, 1060, 1255, 1476, 1675], "speed": 202, "jump": 280}}
+    ]
+  },
+  "lanes": {
+    "aliases": ["полос", "уворач", "лови", "падающ", "dodge", "catch", "falling", "lanes"],
+    "scenarios": [
+      {"id": "star-catcher", "aliases": ["звезд", "звёзд", "star catcher"], "config": {"title": "Ловец звёзд", "accent": 7593462, "saveId": "star-catcher", "levels": [{"title": "Ловец звёзд", "accent": 7593462, "lanes": 3, "waves": 10, "interval": 1.12, "speed": 155, "goal": 5}, {"title": "Метеорный поток", "accent": 16756601, "lanes": 4, "waves": 14, "interval": 0.88, "speed": 180, "goal": 7}, {"title": "Речной сплав", "accent": 13347071, "lanes": 3, "waves": 16, "interval": 0.92, "speed": 202, "goal": 9}]}},
+      {"id": "meteor-dodge", "aliases": ["метеор", "астерои", "meteor", "asteroid"], "config": {"title": "Метеорный поток", "accent": 16756601, "lanes": 4, "waves": 14, "interval": 0.88, "speed": 180, "goal": 7}},
+      {"id": "river-rafts", "aliases": ["сплав", "river rafting", "raft"], "config": {"title": "Речной сплав", "accent": 13347071, "lanes": 3, "waves": 16, "interval": 0.92, "speed": 202, "goal": 9}},
+      {"id": "fruit-basket", "aliases": ["корзин", "ловить фрукты", "fruit basket", "catch fruit"], "config": {"title": "Корзина фруктов", "accent": 8842665, "lanes": 4, "waves": 13, "interval": 1.02, "speed": 147, "goal": 8}},
+      {"id": "traffic-lanes", "aliases": ["трафик", "дорог", "машин", "traffic", "car lanes"], "config": {"title": "Дорожные полосы", "accent": 16753863, "lanes": 5, "waves": 18, "interval": 0.76, "speed": 205, "goal": 10}}
+    ]
+  },
+  "targets": {
+    "aliases": ["мишен", "целк", "меткост", "цель на реакц", "target tapping", "reaction", "aim trainer", "мишень на время"],
+    "scenarios": [
+      {"id": "pop-balloons", "aliases": ["лопать", "воздушн шар", "bubble pop", "pop balloons"], "config": {"title": "Воздушные шары", "accent": 7593462, "saveId": "pop-balloons", "levels": [{"title": "Воздушные шары", "accent": 7593462, "targetCount": 10, "decoys": 0, "seconds": 25, "radius": 26}, {"title": "Кроты в саду", "accent": 16756601, "targetCount": 12, "decoys": 2, "seconds": 25, "radius": 24}, {"title": "Светлячки", "accent": 13347071, "targetCount": 11, "decoys": 2, "seconds": 26, "radius": 24, "moving": true}]}},
+      {"id": "garden-moles", "aliases": ["крот", "mole", "whack"], "config": {"title": "Кроты в саду", "accent": 16756601, "targetCount": 12, "decoys": 2, "seconds": 25, "radius": 24}},
+      {"id": "firefly-taps", "aliases": ["светляч", "firefly"], "config": {"title": "Светлячки", "accent": 13347071, "targetCount": 11, "decoys": 2, "seconds": 26, "radius": 24, "moving": true}},
+      {"id": "quick-beacons", "aliases": ["маяк", "quick beacons"], "config": {"title": "Быстрые маяки", "accent": 8842665, "targetCount": 15, "decoys": 3, "seconds": 22, "radius": 21}},
+      {"id": "clockwork-targets", "aliases": ["тир", "стрельбищ", "shooting gallery", "clockwork targets"], "config": {"title": "Стрельбище шестерёнок", "accent": 16753863, "targetCount": 16, "decoys": 4, "seconds": 23, "radius": 20, "moving": true}}
+    ]
+  },
+  "memory": {
+    "aliases": ["памят", "мемори", "пары", "карточ", "memory", "matching pairs", "match cards"],
+    "scenarios": [
+      {"id": "tile-pairs", "aliases": ["парные плитки", "tile pairs"], "config": {"title": "Парные плитки", "accent": 7593462, "saveId": "tile-pairs", "levels": [{"title": "Парные плитки", "accent": 7593462, "size": 4, "attempts": 25, "revealSeconds": 0.9}, {"title": "Пары на рифе", "accent": 16756601, "size": 4, "attempts": 20, "revealSeconds": 0.7}, {"title": "Память рун", "accent": 13347071, "size": 4, "attempts": 17, "revealSeconds": 0.52}]}},
+      {"id": "reef-pairs", "aliases": ["риф", "reef pairs"], "config": {"title": "Пары на рифе", "accent": 16756601, "size": 4, "attempts": 20, "revealSeconds": 0.7}},
+      {"id": "rune-memory", "aliases": ["рун", "rune memory"], "config": {"title": "Память рун", "accent": 13347071, "size": 4, "attempts": 17, "revealSeconds": 0.52}},
+      {"id": "museum-pairs", "aliases": ["музей", "museum pairs"], "config": {"title": "Музей пар", "accent": 8842665, "size": 6, "attempts": 58, "revealSeconds": 0.9}},
+      {"id": "speed-memory", "aliases": ["память на скорость", "speed memory"], "config": {"title": "Память на скорость", "accent": 16753863, "size": 6, "attempts": 43, "revealSeconds": 0.55}}
+    ]
+  },
+  "lights": {
+    "aliases": ["гасить плитки", "гаси плитки", "погаси", "выключи свет", "lights out", "toggle tiles", "lights puzzle", "огоньк"],
+    "scenarios": [
+      {"id": "little-lights", "aliases": ["маленькие огни", "little lights"], "config": {"title": "Маленькие огни", "accent": 7593462, "saveId": "little-lights", "levels": [{"title": "Маленькие огни", "accent": 7593462, "size": 3, "scramble": [1, 4, 8], "moves": 7}, {"title": "Крест фонарей", "accent": 16756601, "size": 4, "scramble": [0, 5, 7, 10, 14], "moves": 9}, {"title": "Диагональные лампы", "accent": 13347071, "size": 4, "scramble": [1, 5, 8, 11, 14], "moves": 10, "diagonal": true}]}},
+      {"id": "lantern-cross", "aliases": ["крест фонарей", "lantern cross"], "config": {"title": "Крест фонарей", "accent": 16756601, "size": 4, "scramble": [0, 5, 7, 10, 14], "moves": 9}},
+      {"id": "diagonal-lamps", "aliases": ["диагонал", "diagonal lights"], "config": {"title": "Диагональные лампы", "accent": 13347071, "size": 4, "scramble": [1, 5, 8, 11, 14], "moves": 10, "diagonal": true}},
+      {"id": "neon-grid", "aliases": ["неонов сетк", "neon grid"], "config": {"title": "Неоновая сетка", "accent": 8842665, "size": 5, "scramble": [1, 4, 6, 9, 10, 13, 16, 19, 23], "moves": 15}},
+      {"id": "midnight-grid", "aliases": ["полуночн сетк", "midnight grid"], "config": {"title": "Полуночная сетка", "accent": 16753863, "size": 6, "scramble": [0, 7, 9, 13, 14, 17, 19, 25, 30, 34], "moves": 15, "diagonal": true}}
+    ]
+  },
+  "snake": {
+    "aliases": ["змейк", "змея", "snake"],
+    "scenarios": [
+      {"id": "apple-snake", "aliases": ["яблочн змейк", "apple snake"], "config": {"title": "Яблочная змейка", "accent": 7593462, "saveId": "apple-snake", "levels": [{"title": "Яблочная змейка", "accent": 7593462, "size": 10, "goal": 6, "interval": 0.31, "walls": []}, {"title": "Змейка без границ", "accent": 16756601, "size": 9, "goal": 7, "interval": 0.26, "walls": [], "wrap": true}, {"title": "Змейка в изгородях", "accent": 13347071, "size": 11, "goal": 8, "interval": 0.29, "walls": [24, 25, 26, 34, 41, 46, 74, 79, 85, 94, 95, 96]}]}},
+      {"id": "wrap-snake", "aliases": ["без границ", "wrap snake"], "config": {"title": "Змейка без границ", "accent": 16756601, "size": 9, "goal": 7, "interval": 0.26, "walls": [], "wrap": true}},
+      {"id": "hedge-snake", "aliases": ["изгород", "hedge snake"], "config": {"title": "Змейка в изгородях", "accent": 13347071, "size": 11, "goal": 8, "interval": 0.29, "walls": [24, 25, 26, 34, 41, 46, 74, 79, 85, 94, 95, 96]}},
+      {"id": "ice-snake", "aliases": ["ледян змейк", "ice snake"], "config": {"title": "Ледяная змейка", "accent": 8842665, "size": 10, "goal": 8, "interval": 0.2, "walls": [22, 27, 42, 47, 62, 67, 82, 87]}},
+      {"id": "neon-snake", "aliases": ["неонов змейк", "neon snake"], "config": {"title": "Неоновая змейка", "accent": 16753863, "size": 12, "goal": 12, "interval": 0.19, "walls": [28, 29, 30, 31, 40, 43, 100, 103, 112, 113, 114, 115], "wrap": true}}
+    ]
+  },
+  "breakout": {
+    "aliases": ["арканоид", "брики", "кирпич", "бей блоки", "разбей блоки", "breakout", "brick breaker", "отбивай шар"],
+    "scenarios": [
+      {"id": "brick-bounce", "aliases": ["отскок от блоков", "brick bounce"], "config": {"title": "Отскок от блоков", "accent": 7593462, "saveId": "brick-bounce", "levels": [{"title": "Отскок от блоков", "accent": 7593462, "rows": 2, "columns": 5, "speed": 144, "paddle": 102, "lives": 5}, {"title": "Коралловые блоки", "accent": 16756601, "rows": 3, "columns": 6, "speed": 163, "paddle": 98, "lives": 4}, {"title": "Крепкие блоки", "accent": 13347071, "rows": 3, "columns": 6, "speed": 173, "paddle": 96, "lives": 5, "tough": true}]}},
+      {"id": "coral-breaker", "aliases": ["коралл", "coral breaker"], "config": {"title": "Коралловые блоки", "accent": 16756601, "rows": 3, "columns": 6, "speed": 163, "paddle": 98, "lives": 4}},
+      {"id": "iron-bricks", "aliases": ["крепкие блоки", "iron bricks"], "config": {"title": "Крепкие блоки", "accent": 13347071, "rows": 3, "columns": 6, "speed": 173, "paddle": 96, "lives": 5, "tough": true}},
+      {"id": "comet-paddle", "aliases": ["комет", "comet paddle"], "config": {"title": "Кометный отскок", "accent": 8842665, "rows": 3, "columns": 7, "speed": 192, "paddle": 90, "lives": 4}},
+      {"id": "tower-breaker", "aliases": ["башня из блоков", "tower breaker"], "config": {"title": "Башня из блоков", "accent": 16753863, "rows": 5, "columns": 7, "speed": 188, "paddle": 92, "lives": 5, "tough": true}}
+    ]
+  },
+  "merge": {
+    "aliases": ["2048", "слияни", "объединяй плитки", "складывай плитки", "merge tiles", "number merge"],
+    "scenarios": [
+      {"id": "merge-16", "aliases": ["до 16", "merge 16"], "config": {"title": "Слияние до 16", "accent": 7593462, "saveId": "merge-16", "levels": [{"title": "Слияние до 16", "accent": 7593462, "size": 3, "target": 16, "moves": 40}, {"title": "Слияние до 32", "accent": 16756601, "size": 4, "target": 32, "moves": 65}, {"title": "Слияние до 64", "accent": 13347071, "size": 4, "target": 64, "moves": 110, "spawnFour": true}]}},
+      {"id": "merge-32", "aliases": ["до 32", "merge 32"], "config": {"title": "Слияние до 32", "accent": 16756601, "size": 4, "target": 32, "moves": 65}},
+      {"id": "merge-64", "aliases": ["до 64", "merge 64"], "config": {"title": "Слияние до 64", "accent": 13347071, "size": 4, "target": 64, "moves": 110, "spawnFour": true}},
+      {"id": "merge-128", "aliases": ["до 128", "merge 128"], "config": {"title": "Слияние до 128", "accent": 8842665, "size": 5, "target": 128, "moves": 160}},
+      {"id": "merge-256", "aliases": ["до 256", "merge 256"], "config": {"title": "Слияние до 256", "accent": 16753863, "size": 5, "target": 256, "moves": 220, "spawnFour": true}}
+    ]
+  }
+}

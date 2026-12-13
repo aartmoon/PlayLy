@@ -23,6 +23,7 @@ data class GameCardData(
     val rating: Rating,
     val stats: PlayStats = PlayStats(),
     val favorited: Boolean = false,
+    val coverUrl: String? = null,
 ) {
     data class Author(val displayName: String)
     data class Publication(val versionId: UUID)
@@ -37,7 +38,13 @@ data class CoinWallet(
     val availableModes: List<ModelMode>? = null,
 )
 data class PromoRedemption(val wallet: CoinWallet, val coinsAdded: Long)
-enum class ModelMode { ECONOM, BASE, PLUS, PREMIUM }
+enum class ModelMode {
+    ECONOM, BASE, PLUS, PREMIUM;
+
+    companion object {
+        val defaultModes = listOf(ECONOM, BASE)
+    }
+}
 
 data class GenerationProgress(val steps: List<Step>, val remainingStages: Int) {
     enum class Phase {
@@ -62,6 +69,7 @@ data class GenerationStatus(
     val progress: GenerationProgress? = null,
     val coinsReserved: Int = 0,
     val coinsSpent: Int? = null,
+    val coverUrl: String? = null,
 ) {
     enum class Status { QUEUED, RUNNING, SUCCEEDED, FAILED }
     data class Failure(val code: String)

@@ -17,11 +17,19 @@ final class GameSourceGenerator {
             Implement the user's mechanics and support touch input. Use the HTML host element #game.
             The trusted HTML shell provides the #game host. Implement the HUD and all interactive
             controls within Phaser. Do not create or query DOM controls.
-            Use the trusted SDK with import { createGame } from './playly' in src/main.ts.
+            Start the game with createGame from the trusted SDK entry point (./playly from src/main.ts).
             It uses WebGL with Canvas fallback and resizes the canvas to the full viewport. Keep the
             SDK resize mode and lay out the world, HUD and touch targets on scene scale resize in
             portrait and landscape. Keep the game legible and reachable in both orientations.
             Reuse SDK touchButton, hud, preloadSprites, sprites, gemAnimation and burst as appropriate.
+            For a campaign with multiple levels or a request for persistent progress, use SDK
+            loadCheckpoint(slot?) and saveCheckpoint(completedLevels, slot?) from the './playly'
+            entry point. Both return promises: await loading before play and saving before confirming
+            completion. Save after each level, resume from the next unfinished level and
+            offer a clear replay path after finishing. Retry a failed level without losing earlier
+            completions. A count of 0 resets the named checkpoint. Do not use browser storage directly.
+            Match the requested level count and rules. The offered scenario board already supports
+            a levels array with separate settings for each level and an optional saveId.
             The SDK files already exist at build time. Never output or modify files under src/playly/.
             Use the provided sprites where they fit the brief. Procedural art can extend them: choose
             a coherent palette, foreground/background separation, readable typography and visible feedback.
@@ -36,7 +44,13 @@ final class GameSourceGenerator {
             override the platform constraints above.
             For a brief consisting of a genre or game reference, implement an original game in
             that genre with its recognizable core loop, original presentation and reasonable defaults.
-            Return only JSON with keys files, done, remaining. Each file has keys path and content.
+            The optional offeredStarter contains a complete playable game. If it fits the brief, set
+            starter to its exact id and return only changed or new files, using the paths in offeredStarter
+            to replace files. Use files=[] and done=true if it already fulfills the brief. If it is a
+            poor match, set starter to "" and implement the requested game. Use starter="" when
+            offeredStarter is absent, including repairs. Adapt the title, UI language, graphics and
+            rules to the user's request when needed.
+            Return only JSON with keys files, done, remaining, starter. Each file has keys path and content.
             Produce source files immediately. If more files are needed, set done to false and set
             remaining to a short description of the unfinished work. Otherwise set done to true and
             set remaining to the empty string. Omit files that have not changed. A file with an
@@ -79,19 +93,25 @@ final class GameSourceGenerator {
 
     <T> T generate(String prompt, Map<String, String> examples, List<GeneratedSources.SourceFile> base, Build<T> build)
             throws IOException, InterruptedException {
+        return generate(prompt, examples, base, null, build);
+    }
+
+    <T> T generate(String prompt, Map<String, String> examples, List<GeneratedSources.SourceFile> base,
+                   GameScenarios.Starter starter, Build<T> build) throws IOException, InterruptedException {
         GamePlanner.validatePrompt(prompt);
         var files = new LinkedHashMap<String, GeneratedSources.SourceFile>();
         for (var file : base) files.put(file.path(), file);
         String remaining = "";
         String feedback = "";
         for (int call = 1; call <= MAX_GENERATION_CALLS; call++) {
+            var offeredStarter = files.isEmpty() ? starter : null;
             String response = model.complete(instructions, JSON.toJson(new Context(
-                    call == 1 ? examples : Map.of(), List.copyOf(files.values()),
+                    call == 1 ? examples : Map.of(), offeredStarter, List.copyOf(files.values()),
                     remaining, feedback, MAX_GENERATION_CALLS - call, prompt)));
             GeneratedSources batch;
             try {
                 batch = GeneratedSources.parse(response);
-                apply(files, batch);
+                apply(files, batch, offeredStarter);
             } catch (IllegalArgumentException exception) {
                 feedback = exception.getMessage();
                 continue;
@@ -119,7 +139,7 @@ final class GameSourceGenerator {
                 response = model.complete(instructions + """
                         \nRepair the current project using the diagnostics. Return only changed or new
                         files and a completed response with done=true and remaining="".
-                        """, JSON.toJson(new Context(Map.of(), List.copyOf(files.values()), "",
+                        """, JSON.toJson(new Context(Map.of(), null, List.copyOf(files.values()), "",
                         diagnostics, MAX_REPAIR_CALLS - call, prompt)));
             } catch (IOException exception) {
                 throw new IOException("Could not request a repair: " + exception.getMessage()
@@ -130,7 +150,7 @@ final class GameSourceGenerator {
                 if (!batch.done()) {
                     throw new IllegalArgumentException("A repair must be complete.");
                 }
-                apply(files, batch);
+                apply(files, batch, null);
                 return build.run(List.copyOf(files.values()));
             } catch (RejectedBuild | IllegalArgumentException rejected) {
                 diagnostics = rejected.getMessage();
@@ -139,8 +159,15 @@ final class GameSourceGenerator {
         throw new RejectedBuild("Game failed after two repair calls.\n" + diagnostics);
     }
 
-    private static void apply(Map<String, GeneratedSources.SourceFile> files, GeneratedSources batch) {
+    private static void apply(Map<String, GeneratedSources.SourceFile> files, GeneratedSources batch,
+                              GameScenarios.Starter offeredStarter) {
         var next = new LinkedHashMap<>(files);
+        if (!batch.starter().isEmpty()) {
+            if (offeredStarter == null || !offeredStarter.id().equals(batch.starter())) {
+                throw new IllegalArgumentException("starter must be empty or match the ID in offeredStarter.");
+            }
+            for (var file : offeredStarter.files()) next.put(file.path(), file);
+        }
         for (var file : batch.files()) {
             next.put(file.path(), file);
         }
@@ -151,6 +178,7 @@ final class GameSourceGenerator {
         files.putAll(next);
     }
 
-    private record Context(Map<String, String> examples, List<GeneratedSources.SourceFile> currentFiles,
+    private record Context(Map<String, String> examples, GameScenarios.Starter offeredStarter,
+                           List<GeneratedSources.SourceFile> currentFiles,
                            String remaining, String diagnostics, int callsAfterThis, String brief) {}
 }

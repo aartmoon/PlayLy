@@ -14,7 +14,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-record GeneratedSources(List<SourceFile> files, boolean done, String remaining) {
+record GeneratedSources(List<SourceFile> files, boolean done, String remaining, String starter) {
     static final String ENTRY_POINT = "src/main.ts";
     static final int MAX_SOURCE_BYTES = 128 * 1024;
     private static final int MAX_FILES = 100;
@@ -46,15 +46,22 @@ record GeneratedSources(List<SourceFile> files, boolean done, String remaining) 
         } catch (JsonParseException exception) {
             throw invalid("expected a JSON object");
         }
-        var root = object(value, "files", "done", "remaining");
+        var root = value != null && value.isJsonObject() && value.getAsJsonObject().has("starter")
+                ? object(value, "files", "done", "remaining", "starter")
+                : object(value, "files", "done", "remaining");
+        var starterValue = root.get("starter");
+        if (starterValue != null && (!starterValue.isJsonPrimitive() || !starterValue.getAsJsonPrimitive().isString())) {
+            throw invalid("starter must be a string");
+        }
+        var starter = starterValue == null ? "" : starterValue.getAsString();
         var done = root.get("done");
         var remaining = root.get("remaining");
         var files = root.get("files");
         if (!done.isJsonPrimitive() || !done.getAsJsonPrimitive().isBoolean()
                 || !remaining.isJsonPrimitive() || !remaining.getAsJsonPrimitive().isString()
-                || !files.isJsonArray() || files.getAsJsonArray().isEmpty()
+                || !files.isJsonArray() || (files.getAsJsonArray().isEmpty() && starter.isEmpty())
                 || files.getAsJsonArray().size() > MAX_FILES) {
-            throw invalid("expected a non-empty file list, a boolean done and a string remaining");
+            throw invalid("expected files or a starter, a boolean done and a string remaining");
         }
         var instructions = remaining.getAsString();
         if (bytes(instructions) > 4096 || (done.getAsBoolean() != instructions.isBlank())) {
@@ -72,7 +79,7 @@ record GeneratedSources(List<SourceFile> files, boolean done, String remaining) 
                 throw invalid("each file must be unique and within the per-file size limit");
             }
         }
-        return new GeneratedSources(List.copyOf(batch.values()), done.getAsBoolean(), instructions);
+        return new GeneratedSources(List.copyOf(batch.values()), done.getAsBoolean(), instructions, starter);
     }
 
     static void validateProject(Map<String, SourceFile> files) {

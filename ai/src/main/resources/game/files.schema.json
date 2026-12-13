@@ -1,11 +1,10 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["files", "done", "remaining"],
+  "required": ["files", "done", "remaining", "starter"],
   "properties": {
     "files": {
       "type": "array",
-      "minItems": 1,
       "maxItems": 100,
       "items": {
         "type": "object",
@@ -17,6 +16,7 @@
         }
       }
     },
+    "starter": {"type": "string", "description": "ID of the offered starter to adopt, or empty string"},
     "done": {"type": "boolean"},
     "remaining": {"type": "string", "description": "Empty if done, otherwise describe the work left"}
   }

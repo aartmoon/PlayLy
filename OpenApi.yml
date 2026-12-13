@@ -513,6 +513,7 @@ paths:
         возвращает 429 (GENERATION_LIMIT_EXCEEDED) с Retry-After. Лимит настраивается
         сервером. Повтор принятого запроса проверяется до лимитов и не расходует их.
         Конфликт тела Idempotency-Key возвращает 409 (IDEMPOTENCY_KEY_REUSED).
+        Новый запрос с недоступным режимом возвращает 409 (GENERATION_MODE_UNAVAILABLE).
         Задание может завершиться в любое время после принятия.
         Неподдерживаемая механика даёт асинхронный FAILED с UNSUPPORTED_GAME_REQUEST.
         Новое задание резервирует 50 монет. После успеха списывается полная стоимость использованных токенов с учётом резерва. Баланс может стать отрицательным.
@@ -996,7 +997,7 @@ components:
           schema:
             $ref: '#/components/schemas/Problem'
     Conflict:
-      description: Конфликт состояния; code — IDEMPOTENCY_KEY_REUSED, GENERATION_IN_PROGRESS или SELF_RATING_FORBIDDEN в зависимости от операции
+      description: Конфликт состояния; code — IDEMPOTENCY_KEY_REUSED, GENERATION_IN_PROGRESS, GENERATION_MODE_UNAVAILABLE или SELF_RATING_FORBIDDEN в зависимости от операции
       content:
         application/problem+json:
           schema:
@@ -1264,6 +1265,11 @@ components:
         favorited:
           type: boolean
           description: Сохранена ли игра текущим пользователем. Для гостя false.
+        coverUrl:
+          type: string
+          format: uri
+          nullable: true
+          description: Временная ссылка на кадр опубликованной версии или последней версии черновика.
         createdAt:
           type: string
           format: date-time
@@ -1393,6 +1399,10 @@ components:
           type: string
           format: date-time
           description: Поле для совместимости. Значение 9999-12-31T23:59:59Z обозначает отсутствие дедлайна. Завершённые старые задания могут содержать прежнюю дату.
+        coverUrl:
+          type: string
+          format: uri
+          description: Временная ссылка на кадр успешно сгенерированной версии, если кадр сохранён.
         resultVersionId:
           type: string
           format: uuid

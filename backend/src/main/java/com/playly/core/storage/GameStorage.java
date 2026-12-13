@@ -29,9 +29,9 @@ public class GameStorage {
     public record StoredFile(String path, String bucket, String key, String mediaType, Long sizeBytes, String sha256) {}
     @com.fasterxml.jackson.annotation.JsonInclude(com.fasterxml.jackson.annotation.JsonInclude.Include.NON_NULL)
     public record Manifest(String gameSpecVersion, String runtimeVersion, StoredFile gameSpec, List<StoredFile> assets,
-                           StoredFile sourceArchive, StoredFile validationReport, String reportSignature) {
+                           StoredFile sourceArchive, StoredFile validationReport, String reportSignature, StoredFile cover) {
         public Manifest(String gameSpecVersion, String runtimeVersion, StoredFile gameSpec, List<StoredFile> assets) {
-            this(gameSpecVersion, runtimeVersion, gameSpec, assets, null, null, null);
+            this(gameSpecVersion, runtimeVersion, gameSpec, assets, null, null, null, null);
         }
     }
     public record PackageFile(String path, String url, String mediaType, long sizeBytes, String sha256) {}
@@ -91,6 +91,10 @@ public class GameStorage {
         Instant expires = Instant.now().plusSeconds(urlTtl).truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
         return new GamePackage(game, version, manifest.gameSpecVersion(), manifest.runtimeVersion(), expires,
                 sign(manifest.gameSpec(), expires), manifest.assets().stream().map(file -> sign(file, expires)).toList());
+    }
+
+    public String coverUrl(String key) {
+        return key == null ? null : links.url(key, Instant.now().plusSeconds(urlTtl));
     }
 
     ResponseInputStream<GetObjectResponse> download(String token) {

@@ -15,7 +15,7 @@ final class GameReview {
     private GameReview() {}
 
     static String withSdk(String rubric) {
-        return rubric + "\nThe supplied PlayLy SDK and its offline sprite atlas are also permitted.";
+        return rubric + "\nThe supplied PlayLy SDK, offline sprite atlas and loadCheckpoint/saveCheckpoint API are permitted. Direct browser storage access is forbidden.";
     }
 
     static String sourceRequirements(String rubric) {

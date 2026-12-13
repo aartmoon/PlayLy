@@ -22,7 +22,9 @@ public final class GameGenerationCli {
             GamePlanner.validatePrompt(args[1]);
             var model = ChatCompletionsClient.fromEnvironment(http, "generateGame", "/game/files.schema.json");
             var runner = new DockerGameRunner(Path.of(args[0]));
-            var result = new GameSourceGenerator(model::complete).generate(args[1], examples(), runner::build);
+            var starter = GameScenarios.select(args[1]);
+            var result = new GameSourceGenerator(model::complete)
+                    .generate(args[1], examples(starter), List.of(), starter, runner::build);
             System.out.println(result);
         } catch (IllegalArgumentException | IOException exception) {
             System.err.println(exception.getMessage());
@@ -34,9 +36,11 @@ public final class GameGenerationCli {
         }
     }
 
-    static Map<String, String> examples() throws IOException {
+    static Map<String, String> examples(GameScenarios.Starter starter) throws IOException {
         var result = new LinkedHashMap<String, String>();
-        for (String file : List.of("sdk/index.ts", "examples/meteor.ts", "examples/mosaic.ts")) {
+        var resources = starter == null ? List.of("sdk/index.ts", "examples/meteor.ts", "examples/mosaic.ts")
+                : List.of("sdk/index.ts");
+        for (String file : resources) {
             try (var stream = GameGenerationCli.class.getResourceAsStream("/game/" + file)) {
                 if (stream == null) {
                     throw new IOException("Missing Phaser example: " + file);

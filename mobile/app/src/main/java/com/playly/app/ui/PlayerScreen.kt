@@ -61,7 +61,7 @@ internal fun PlayerScreen(player: PlayerUi, crashed: Boolean, setCrashed: (Boole
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun GameWebView(files: LocalGame, onStarted: () -> Unit, onError: () -> Unit) {
-    val host = remember { "${UUID.randomUUID()}.playly.invalid" }
+    val host = remember(files) { files.checkpointHost ?: "${UUID.randomUUID()}.playly.invalid" }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     var webView by remember { mutableStateOf<WebView?>(null) }
     DisposableEffect(lifecycle, webView) {
@@ -91,7 +91,7 @@ private fun GameWebView(files: LocalGame, onStarted: () -> Unit, onError: () -> 
                 settings.allowFileAccess = false
                 settings.allowContentAccess = false
                 settings.blockNetworkLoads = true
-                settings.domStorageEnabled = false
+                settings.domStorageEnabled = files.checkpointHost != null
                 settings.useWideViewPort = true
                 settings.setSupportMultipleWindows(false)
                 settings.javaScriptCanOpenWindowsAutomatically = false

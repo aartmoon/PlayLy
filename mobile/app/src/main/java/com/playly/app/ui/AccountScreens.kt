@@ -247,7 +247,7 @@ internal fun GameDetailsScreen(details: Details, profile: PlayerProfile?, send: 
         verticalArrangement = Arrangement.spacedBy(Space.lg),
     ) {
         item {
-            CoverArt(game.id.hashCode(), Modifier.fillMaxWidth().aspectRatio(1.7f).clip(MaterialTheme.shapes.extraLarge))
+            GameCover(game.coverUrl, game.id.hashCode(), Modifier.fillMaxWidth().aspectRatio(1.7f).clip(MaterialTheme.shapes.extraLarge))
         }
         item {
             Column(verticalArrangement = Arrangement.spacedBy(Space.sm)) {

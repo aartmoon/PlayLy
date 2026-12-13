@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Игровые сценарии · PlayLy</title>
+  <style>
+    * { box-sizing: border-box }
+    body { margin: 0; background: #0a1422; color: #f0f5ff; font: 16px system-ui, sans-serif }
+    nav { max-width: 62rem; margin: auto; padding: 1.5rem }
+    ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .75rem; padding: 0; list-style: none }
+    a { display: block; padding: .8rem 1rem; border-radius: .4rem; background: #263953; color: #fff }
+    #game { position: fixed; inset: 0; touch-action: none }
+    canvas { display: block }
+  </style>
+</head>
+<body>
+  <nav id="catalog" aria-label="Игровые сценарии" hidden>
+    <h1>Игровые сценарии PlayLy</h1>
+    <ul></ul>
+  </nav>
+  <main id="game" aria-label="Игровое поле" hidden></main>
+  <script type="module" src="/src/scenario-preview.ts"></script>
+</body>
+</html>

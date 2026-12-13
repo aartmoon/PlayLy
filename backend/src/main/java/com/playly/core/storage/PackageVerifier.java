@@ -73,6 +73,7 @@ public class PackageVerifier {
         if ("2.0".equals(schema)) {
             web.check(manifest, prefix, files);
         } else {
+            if (manifest.cover() != null) throw new InvalidPackage();
             verifyFile(manifest.gameSpec(), true);
         }
         for (var file : manifest.assets()) {

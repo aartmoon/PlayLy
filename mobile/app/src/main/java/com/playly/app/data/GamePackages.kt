@@ -15,7 +15,11 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-data class LocalGame(val directory: File, val mediaTypes: Map<String, String>)
+data class LocalGame(
+    val directory: File,
+    val mediaTypes: Map<String, String>,
+    val checkpointHost: String? = null,
+)
 
 class UnsupportedGamePackage : IOException()
 class InvalidGamePackage : IOException()
@@ -58,23 +62,26 @@ class GamePackages @Inject constructor(private val context: Context) {
         if (!root.isDirectory && !root.mkdirs()) throw IOException("Cannot create game cache")
         val destination = File(root, "$game-$version")
         if (destination.isDirectory && files.all { checkFile(File(destination, it.path), it) }) {
-            checkDescriptor(destination)
-            return LocalGame(destination, media)
+            val checkpoints = checkDescriptor(destination)
+            return LocalGame(destination, media, checkpointHost(game, version, checkpoints))
         }
         val staging = File(root, ".download-${UUID.randomUUID()}")
         if (!staging.mkdir()) throw IOException("Cannot stage game cache")
         try {
             files.forEach { download(it, File(staging, it.path)) }
-            checkDescriptor(staging)
+            val checkpoints = checkDescriptor(staging)
             if (destination.exists() && !destination.deleteRecursively()) throw IOException("Cannot replace game cache")
             if (!staging.renameTo(destination)) throw IOException("Cannot activate game cache")
-            return LocalGame(destination, media)
+            return LocalGame(destination, media, checkpointHost(game, version, checkpoints))
         } finally {
             staging.deleteRecursively()
         }
     }
 
-    private fun checkDescriptor(directory: File) {
+    private fun checkpointHost(game: UUID, version: UUID, enabled: Boolean): String? =
+        if (enabled) "$version.$game.playly.invalid" else null
+
+    private fun checkDescriptor(directory: File): Boolean {
         val descriptor = try {
             JSONObject(File(directory, "game.json").readText())
         } catch (_: org.json.JSONException) {
@@ -83,6 +90,7 @@ class GamePackages @Inject constructor(private val context: Context) {
         if (descriptor.optString("format") != "phaser-web" || descriptor.optString("entryPoint") != "index.html" ||
             descriptor.optString("packageSchemaVersion") != "2.0" || descriptor.optString("runtimeVersion") != "2.0.0"
         ) throw UnsupportedGamePackage()
+        return descriptor.opt("checkpointVersion") == 1
     }
 
     private fun checkFile(file: File, entry: Download): Boolean {

@@ -206,6 +206,7 @@ class PlayLyViewModel @Inject constructor(
             402 -> R.string.insufficient_coins
             404 -> if (code == "PROMO_INVALID") R.string.promo_invalid else R.string.not_found
             409 -> when (code) {
+                "GENERATION_MODE_UNAVAILABLE" -> R.string.generation_mode_unavailable
                 "GENERATION_IN_PROGRESS" -> R.string.generation_already_running
                 "PROMO_ALREADY_REDEEMED" -> R.string.promo_already_redeemed
                 else -> R.string.conflict

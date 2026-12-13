@@ -101,6 +101,6 @@ class GenerationServiceTest {
     }
 
     private Generation job(UUID id, UUID base) {
-        return new Generation(id, game, "Make a game", base, "QUEUED", OffsetDateTime.parse("9999-12-31T23:59:59Z"), null, null, now, now, null, GenerationMode.BASE, 50, null, null);
+        return new Generation(id, game, "Make a game", base, "QUEUED", OffsetDateTime.parse("9999-12-31T23:59:59Z"), null, null, now, now, null, GenerationMode.BASE, 50, null, null, null);
     }
 }

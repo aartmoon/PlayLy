@@ -3,6 +3,7 @@ package com.playly.core.generation;
 import com.playly.core.games.GameAccess;
 import com.playly.core.generation.GenerationModels.Failure;
 import com.playly.core.generation.GenerationModels.Generation;
+import com.playly.core.storage.GameStorage;
 import com.playly.core.web.ApiProblem;
 import com.playly.core.web.Pages;
 import org.springframework.jdbc.core.simple.JdbcClient;
@@ -21,7 +22,7 @@ import java.util.UUID;
 @Service
 class GenerationQueries {
     private static final String SELECT = """
-            SELECT gen.*, v.id AS result_version_id,
+            SELECT gen.*, v.id AS result_version_id, v.manifest->'cover'->>'key' AS cover_key,
                 ARRAY(SELECT (entry->>'phase') || ':' || (entry->>'time')
                     FROM jsonb_array_elements(gen.stage_times) WITH ORDINALITY AS stages(entry, position)
                     ORDER BY position) AS progress_times
@@ -31,14 +32,17 @@ class GenerationQueries {
     private final JdbcClient db;
     private final GameAccess games;
 
-    GenerationQueries(JdbcClient db, GameAccess games) {
+    private final GameStorage storage;
+
+    GenerationQueries(JdbcClient db, GameAccess games, GameStorage storage) {
         this.db = db;
         this.games = games;
+        this.storage = storage;
     }
 
     Generation get(UUID id, UUID owner) {
         return db.sql(SELECT + " JOIN games g ON g.id = gen.game_id WHERE gen.id = :id AND g.owner_id = :owner")
-                .param("id", id).param("owner", owner).query(GenerationQueries::generation).optional()
+                .param("id", id).param("owner", owner).query(this::storedGeneration).optional()
                 .orElseThrow(ApiProblem::missing);
     }
 
@@ -52,11 +56,15 @@ class GenerationQueries {
                 + " ORDER BY gen.created_at DESC, gen.id DESC LIMIT :limit")
                 .param("game", game).param("limit", limit + 1);
         if (position != null) statement.param("time", position.time()).param("id", position.id());
-        return Pages.page(statement.query(GenerationQueries::generation).list(), limit, scope,
+        return Pages.page(statement.query(this::storedGeneration).list(), limit, scope,
                 value -> value.createdAt() + "/" + value.id());
     }
 
-    static Generation generation(ResultSet rs, int row) throws SQLException {
+    private Generation storedGeneration(ResultSet rs, int row) throws SQLException {
+        return generation(rs, storage.coverUrl(rs.getString("cover_key")));
+    }
+
+    static Generation generation(ResultSet rs, String coverUrl) throws SQLException {
         String code = rs.getString("error_code");
         var times = new ArrayList<GenerationProgress.Arrival>();
         for (String entry : (String[]) rs.getArray("progress_times").getArray()) {
@@ -79,11 +87,11 @@ class GenerationQueries {
                 code == null ? null : new Failure(code, rs.getString("error_message")),
                 created, rs.getObject("updated_at", OffsetDateTime.class), finished,
                 GenerationMode.valueOf(rs.getString("mode")), rs.getInt("coins_reserved"),
-                rs.getObject("coins_spent", Integer.class), progress);
+                rs.getObject("coins_spent", Integer.class), progress, coverUrl);
     }
 
     Optional<Generation> byKey(UUID game, String key) {
         return db.sql(SELECT + " WHERE gen.game_id = :game AND gen.idempotency_key = :key")
-                .param("game", game).param("key", key).query(GenerationQueries::generation).optional();
+                .param("game", game).param("key", key).query(this::storedGeneration).optional();
     }
 }

@@ -10,7 +10,7 @@ final class GameModels {
     record GameStats(long players, long favorites) {}
     record Game(UUID id, UUID ownerId, Author author, String title, String description, String status,
                 Publication publication, RatingSummary rating, GameStats stats, boolean favorited,
-                OffsetDateTime createdAt, OffsetDateTime updatedAt) {}
+                OffsetDateTime createdAt, OffsetDateTime updatedAt, String coverUrl) {}
     record Rating(UUID gameId, UUID userId, int score, OffsetDateTime updatedAt) {}
     record Version(UUID id, UUID gameId, int number, UUID generationId, String gameSpecVersion,
                    String runtimeVersion, OffsetDateTime createdAt) {}

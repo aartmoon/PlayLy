@@ -129,7 +129,7 @@
     <string name="model_econom">GigaChat 4 708B</string>
     <string name="mode_free">Бесплатно</string>
     <string name="mode_metered">По расходу</string>
-    <string name="mode_unavailable">Недоступно</string>
+    <string name="generation_mode_unavailable">Режим генерации сейчас недоступен</string>
     <string name="generation_budget_exceeded">Достигнут лимит генерации. Резерв возвращён на баланс.</string>
     <string name="promo_code">Промокод</string>
     <string name="promo_redeem">Активировать промокод</string>

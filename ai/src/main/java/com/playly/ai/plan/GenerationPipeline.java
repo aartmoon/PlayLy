@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
 
 public final class GenerationPipeline {
     public record Build(UUID attemptId, Map<String, byte[]> files, byte[] sources, String sourceSha256,
-                        String artifactSha256, Map<String, Double> checks) {}
+                        String artifactSha256, Map<String, Double> checks, byte[] coverJpeg) {}
     public enum Phase {
         PREPARATION, REQUEST_MODERATION, GENERATION, GAME_MODERATION, SECURITY_REVIEW, REQUIREMENTS_REVIEW,
         BUILD_AND_TEST, FINAL_REVIEW, STORAGE, REPAIR
@@ -58,13 +58,14 @@ public final class GenerationPipeline {
     private static final Map<String, Object> DESCRIPTOR = Map.of(
             "format", "phaser-web", "entryPoint", "index.html", "packageSchemaVersion", "2.0",
             "runtimeVersion", "2.0.0", "phaserVersion", "3.90.0", "gameKitVersion", "1.0.0",
-            "orientation", "any", "viewport", Map.of("width", 800, "height", 600));
+            "checkpointVersion", 1, "orientation", "any", "viewport", Map.of("width", 800, "height", 600));
     private static final Pattern PATH = Pattern.compile("(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*");
 
     private final HttpClient http;
     private final Map<Mode, MeteredModels.Generator> generators;
     private final ChatCompletionsClient judge;
     private final boolean mockModels;
+    private final boolean extendedEnabled = MeteredModels.extendedGenerationEnabled();
     private final String mockSource;
     private final URI runner;
     private final String runnerToken;
@@ -95,7 +96,9 @@ public final class GenerationPipeline {
 
     public MeteredBuild generate(String prompt, byte[] base, Mode mode, Progress progress) throws IOException, InterruptedException {
         var generator = generators.get(mode);
-        if (!mockModels && generator == null) throw new Failure("LLM_UNAVAILABLE", null);
+        if (mockModels ? !extendedEnabled && (mode == Mode.PLUS || mode == Mode.PREMIUM) : generator == null) {
+            throw new Failure("LLM_UNAVAILABLE", null);
+        }
         var budget = new ModelBudget();
         progress.enter(Phase.REQUEST_MODERATION);
         var checks = new HashMap<String, Double>();
@@ -116,7 +119,8 @@ public final class GenerationPipeline {
             }
         });
         try {
-            var build = sourceGenerator.generate(prompt, GameGenerationCli.examples(), existing, sources -> {
+            var starter = mockModels || !existing.isEmpty() ? null : GameScenarios.select(prompt);
+            var build = sourceGenerator.generate(prompt, GameGenerationCli.examples(starter), existing, starter, sources -> {
                 buildStarted.set(true);
                 return attempt(prompt, existing, sources, checks, progress);
             });
@@ -177,7 +181,9 @@ public final class GenerationPipeline {
                     JS heap are reference measurements, not performance targets for Android devices.
                     """, Map.of("input", requirements, "observations", metrics, "files", files.keySet(),
                     "artifactSha256", artifactHash), screenshots, checks);
-        return new Build(attemptId, Map.copyOf(files), archive, inputHash, artifactHash, Map.copyOf(checks));
+        // The later landscape frame is captured after the browser interacts with the game.
+        byte[] cover = Base64.getDecoder().decode(sandbox.observations().get(1).screenshots().get(1));
+        return new Build(attemptId, Map.copyOf(files), archive, inputHash, artifactHash, Map.copyOf(checks), cover);
     }
 
     private String mockCompletion(Mode mode, List<GeneratedSources.SourceFile> existing) {

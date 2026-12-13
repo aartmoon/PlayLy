@@ -131,6 +131,46 @@ class GameSourceGeneratorTest {
         assertTrue(contexts.getLast().contains("must include src/main.ts"));
     }
 
+    @Test
+    void adoptsTheOfferedStarterAndOnlyReplacesFilesReturnedByTheModel() throws Exception {
+        var starter = GameScenarios.select("Ходить по комнатам и собирать монеты");
+        var calls = new AtomicInteger();
+        var generator = new GameSourceGenerator((instructions, context) -> {
+            if (calls.incrementAndGet() == 1) {
+                var offered = JsonParser.parseString(context).getAsJsonObject().getAsJsonObject("offeredStarter");
+                assertEquals("coin-rooms", offered.get("id").getAsString());
+                return """
+                        {"starter":"coin-rooms","files":[],"done":false,"remaining":"Rename the game"}
+                        """;
+            }
+            assertTrue(context.contains("src/scenarios/rooms.ts"));
+            return """
+                    {"starter":"","files":[{"path":"src/main.ts","content":"// updated"}],"done":true,"remaining":""}
+                    """;
+        });
+        var files = generator.generate("Ходить по комнатам и собирать монеты",
+                Map.of(), List.of(), starter, List::copyOf);
+
+        assertEquals(2, calls.get());
+        assertEquals("// updated", files.getFirst().content());
+        assertEquals(starter.files().subList(1, 3), files.subList(1, 3));
+    }
+
+    @Test
+    void starterCanBeBuiltAsIsButOnlyWithAnOfferedId() throws Exception {
+        var starter = GameScenarios.select("Snake");
+        var calls = new AtomicInteger();
+        var generator = new GameSourceGenerator((instructions, context) -> {
+            var id = calls.incrementAndGet() == 1 ? "unoffered" : "apple-snake";
+            if (calls.get() == 2) assertTrue(context.contains("match the ID in offeredStarter"));
+            return """
+                    {"starter":"%s","files":[],"done":true,"remaining":""}
+                    """.formatted(id);
+        });
+        assertEquals(starter.files(), generator.generate("Snake", Map.of(), List.of(), starter, List::copyOf));
+        assertEquals(2, calls.get());
+    }
+
     private static String batch(String path, String content, boolean done) {
         return """
                 {"files":[{"path":"%s","content":"%s"}],"done":%s,"remaining":"%s"}

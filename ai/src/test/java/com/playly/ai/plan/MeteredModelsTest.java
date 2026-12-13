@@ -46,6 +46,16 @@ class MeteredModelsTest {
     }
 
     @Test
+    void extendedModesAreNotConfiguredWhenDisabled() throws Exception {
+        var models = MeteredModels.routerModels(id -> {
+            assertEquals(MeteredModels.RouterModel.DEEPSEEK.id, id);
+            return new ChatCompletionsClient(HttpClient.newHttpClient(),
+                    URI.create("https://routerai.ru/api/v1/chat/completions"), id, "router-fixture");
+        }, false);
+        assertEquals(java.util.Set.of(Mode.BASE), models.keySet());
+    }
+
+    @Test
     void allPaidModesUseOneRouterAndItsReportedCost() throws Exception {
         var requests = new ArrayList<String>();
         var limits = new ArrayList<Integer>();
@@ -69,7 +79,7 @@ class MeteredModelsTest {
         server.start();
         try (var http = HttpClient.newHttpClient()) {
             var url = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/api/v1/chat/completions");
-            var models = MeteredModels.routerModels(id -> new ChatCompletionsClient(http, url, id, "router-fixture"));
+            var models = MeteredModels.routerModels(id -> new ChatCompletionsClient(http, url, id, "router-fixture"), true);
             for (var mode : List.of(Mode.BASE, Mode.PLUS, Mode.PREMIUM)) {
                 var budget = new ModelBudget();
                 assertEquals("{}", models.get(mode).complete("Return JSON", "{}", budget));

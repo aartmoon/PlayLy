@@ -93,6 +93,17 @@ final class WebPackageAdmission {
             var score = report.checks().get(required.getKey());
             if (score == null || !Double.isFinite(score) || score < required.getValue() || score > 1) throw new InvalidPackage();
         }
+        var cover = manifest.cover();
+        if (cover != null) {
+            if (!"cover.jpg".equals(cover.path()) || !storage.bucket().equals(cover.bucket())
+                    || !(prefix + "preview/cover.jpg").equals(cover.key()) || !"image/jpeg".equals(cover.mediaType())
+                    || cover.sizeBytes() == null || cover.sizeBytes() < 3 || cover.sizeBytes() > 262_500
+                    || report.coverSha256() == null || !report.coverSha256().equals(cover.sha256())) throw new InvalidPackage();
+            byte[] jpeg = read(cover);
+            if (jpeg[0] != (byte) 0xff || jpeg[1] != (byte) 0xd8 || jpeg[2] != (byte) 0xff) throw new InvalidPackage();
+        } else if (report.coverSha256() != null) {
+            throw new InvalidPackage();
+        }
         read(manifest.sourceArchive());
         try {
             var spec = json.readTree(read(manifest.gameSpec()));
@@ -151,5 +162,6 @@ final class WebPackageAdmission {
     }
 
     private record Report(String artifactSha256, String sourceSha256, String attemptId, String traceId, Instant validatedAt,
-                          String policyVersion, String rubricVersion, String toolchainVersion, Map<String, Double> checks) {}
+                          String policyVersion, String rubricVersion, String toolchainVersion, Map<String, Double> checks,
+                          String coverSha256) {}
 }

@@ -45,7 +45,7 @@ class GenerationAdmissions {
                 """).param("id", id).param("game", game).param("key", key).param("prompt", prompt)
                 .param("base", baseVersion, Types.OTHER).param("schema", gameSpecVersion).param("runtime", runtimeVersion)
                 .param("mode", mode.name())
-                .param("reserve", Wallets.RESERVATION).query(GenerationQueries::generation).single();
+                .param("reserve", Wallets.RESERVATION).query((rs, row) -> GenerationQueries.generation(rs, null)).single();
     }
 
     void enqueue(UUID id, String payload) {

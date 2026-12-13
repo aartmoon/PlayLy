@@ -1,6 +1,7 @@
 package com.playly.app.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -9,7 +10,24 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.layout.ContentScale
+import coil.compose.AsyncImage
 import kotlin.random.Random
+
+@Composable
+internal fun GameCover(url: String?, fallback: Int, modifier: Modifier = Modifier) {
+    Box(modifier) {
+        CoverArt(fallback, Modifier.matchParentSize())
+        if (url != null) {
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop,
+            )
+        }
+    }
+}
 
 private data class Landscape(val sky: Color, val horizon: Color, val moon: Color, val far: Color, val near: Color, val detail: Color)
 

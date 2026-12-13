@@ -34,7 +34,13 @@ public class Wallets {
         this.mockModels = mockModels;
         this.testPromos = testPromos;
         availableModes = Arrays.stream(GenerationMode.values())
-                .filter(mode -> mockModels || mode.configured(config)).toList();
+                .filter(mode -> mockModels ? mode.enabled(config) : mode.configured(config)).toList();
+    }
+
+    public void requireAvailableMode(GenerationMode mode) {
+        if (!availableModes.contains(mode)) {
+            throw ApiProblem.conflict("GENERATION_MODE_UNAVAILABLE", "Generation mode is unavailable");
+        }
     }
 
     public Wallet get(UUID user) {

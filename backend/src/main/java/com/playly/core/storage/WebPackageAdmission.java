@@ -38,7 +38,7 @@ final class WebPackageAdmission {
             "request", MIN_REVIEW_SCORE, "moderation", MIN_REVIEW_SCORE, "source_security", MIN_REVIEW_SCORE,
             "source_requirements", MIN_REVIEW_SCORE, "final_requirements", MIN_REVIEW_SCORE,
             "build", 1d, "browser_smoke", 1d);
-    private static final Map<String, Double> REQUIRED = Map.of(
+    private static final Map<String, Double> MINIMAL_V2_REQUIRED = Map.of(
             "moderation", MIN_REVIEW_SCORE, "build", 1d, "browser_smoke", 1d);
 
     private final GameStorage storage;
@@ -83,7 +83,8 @@ final class WebPackageAdmission {
         if (report == null) throw new InvalidPackage();
         var requiredChecks = switch (Objects.toString(report.policyVersion(), "")) {
             case "family-v1" -> LEGACY_REQUIRED;
-            case "minimal-v2" -> REQUIRED;
+            case "minimal-v2" -> MINIMAL_V2_REQUIRED;
+            case "build-only-v1" -> Map.of("build", 1d, "browser_smoke", 1d);
             default -> throw new InvalidPackage();
         };
         String expectedAttempt = prefix.split("/")[2];

@@ -51,7 +51,7 @@ public final class GenerationPipeline {
 
     private record DigestFile(String path, long sizeBytes, String sha256) {}
 
-    public static final String POLICY_VERSION = "minimal-v2";
+    public static final String POLICY_VERSION = "build-only-v1";
     public static final String RUBRIC_VERSION = "phaser-mvp-v1";
     public static final String TOOLCHAIN_VERSION = "phaser-3.90.0-vite-7.3.8";
     private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
@@ -67,25 +67,21 @@ public final class GenerationPipeline {
 
     private final HttpClient http;
     private final Map<Mode, MeteredModels.Generator> generators;
-    private final ChatCompletionsClient judge;
     private final boolean mockModels;
     private final boolean extendedEnabled = MeteredModels.extendedGenerationEnabled();
     private final String mockSource;
     private final URI runner;
     private final String runnerToken;
     private final Tracer tracer;
-    private final String policy;
     private final RouterArtwork artwork;
 
-    public GenerationPipeline(HttpClient http, Tracer tracer, String policy, boolean mockModels) throws IOException {
+    public GenerationPipeline(HttpClient http, Tracer tracer, boolean mockModels) throws IOException {
         this.http = http;
         this.tracer = tracer;
-        this.policy = policy;
         this.mockModels = mockModels;
         artwork = mockModels ? null : RouterArtwork.configured(http);
         mockSource = mockModels ? resource("/game/mock-coin.txt") : null;
-        judge = mockModels ? null : MeteredModels.gigachatClient(http);
-        generators = mockModels ? Map.of() : MeteredModels.configured(http, judge);
+        generators = mockModels ? Map.of() : MeteredModels.configured(http, MeteredModels.gigachatClient(http));
         runner = URI.create(System.getenv().getOrDefault("PLAYLY_RUNNER_URL", ""));
         runnerToken = System.getenv().getOrDefault("PLAYLY_RUNNER_TOKEN", "");
         if (runner.getHost() == null || runner.getUserInfo() != null || runner.getFragment() != null
@@ -93,8 +89,6 @@ public final class GenerationPipeline {
             throw new IllegalArgumentException("Configure the trusted sandbox endpoint and token.");
         }
     }
-
-    public static String policy() throws IOException { return resource("/game/" + POLICY_VERSION + ".txt"); }
 
     public static String rubric() throws IOException { return resource("/game/" + RUBRIC_VERSION + ".txt"); }
 
@@ -115,7 +109,6 @@ public final class GenerationPipeline {
         } catch (IOException error) {
             throw new Failure("LLM_UNAVAILABLE", error);
         }
-        if (!mockModels && session == null && judge == null) throw new Failure("LLM_UNAVAILABLE", null);
         ArtPlan plan = null;
         if (session != null && base == null) {
             try {
@@ -146,7 +139,7 @@ public final class GenerationPipeline {
             if (!project.art().isEmpty()) examples.put("packaged-sprites.txt", String.join(", ", new java.util.TreeSet<>(project.art().keySet())));
             var build = sourceGenerator.generate(prompt, examples, existing, starter, sources -> {
                 buildStarted.set(true);
-                return attempt(prompt, sources, art, session, progress);
+                return attempt(sources, art, progress);
             });
             if (session != null) {
                 Span.current().setAttribute("playly.model.cost_rub", session.cost().doubleValue());
@@ -162,23 +155,21 @@ public final class GenerationPipeline {
         }
     }
 
-    private Build attempt(String prompt, List<GeneratedSources.SourceFile> sources,
-                          CompletableFuture<Map<String, String>> art, RouterArtwork.Session session, Progress progress)
+    private Build attempt(List<GeneratedSources.SourceFile> sources,
+                          CompletableFuture<Map<String, String>> art, Progress progress)
             throws IOException, InterruptedException {
         var attemptId = UUID.randomUUID();
         var attempt = tracer.spanBuilder("generation.attempt").setAttribute("attemptId", attemptId.toString()).startSpan();
         try (var scope = attempt.makeCurrent()) {
-            return buildAttempt(attemptId, prompt, sources, art, session, progress);
+            return buildAttempt(attemptId, sources, art, progress);
         } finally {
             attempt.end();
         }
     }
 
-    private Build buildAttempt(UUID attemptId, String prompt, List<GeneratedSources.SourceFile> sources,
-                               CompletableFuture<Map<String, String>> art, RouterArtwork.Session session, Progress progress)
+    private Build buildAttempt(UUID attemptId, List<GeneratedSources.SourceFile> sources,
+                               CompletableFuture<Map<String, String>> art, Progress progress)
             throws IOException, InterruptedException {
-        progress.enter(Phase.GAME_MODERATION);
-        double moderation = moderate(prompt, sources, session);
         progress.enter(Phase.BUILD_AND_TEST);
         Map<String, String> artwork;
         try {
@@ -196,7 +187,7 @@ public final class GenerationPipeline {
         files.put("game.json", JSON.toJson(DESCRIPTOR).getBytes(StandardCharsets.UTF_8));
         String artifactHash = artifactSha256(files);
         Span.current().setAttribute("artifactSha256", artifactHash);
-        var checks = Map.of("moderation", moderation, "build", 1d, "browser_smoke", 1d);
+        var checks = Map.of("build", 1d, "browser_smoke", 1d);
         return new Build(attemptId, Map.copyOf(files), archive, inputHash, artifactHash, checks, sandbox.cover());
     }
 
@@ -218,34 +209,6 @@ public final class GenerationPipeline {
         var entries = new TreeMap<>(files).entrySet().stream()
                 .map(entry -> new DigestFile(entry.getKey(), entry.getValue().length, sha256(entry.getValue()))).toList();
         return sha256(JSON.toJson(entries).getBytes(StandardCharsets.UTF_8));
-    }
-
-    private double moderate(String prompt, List<GeneratedSources.SourceFile> sources, RouterArtwork.Session session)
-            throws IOException, InterruptedException {
-        var span = tracer.spanBuilder("generation.moderation").startSpan();
-        try (var scope = span.makeCurrent()) {
-            GameReview.Decision decision;
-            try {
-                if (mockModels) {
-                    boolean allowed = !"Fixture policy rejection.".equals(prompt);
-                    decision = new GameReview.Decision(allowed, allowed ? 1d : 0d, "none", "");
-                } else {
-                    var input = Map.of("request", prompt, "files", sources);
-                    String rules = GameReview.instructions(policy);
-                    String context = JSON.toJson(input);
-                    decision = GameReview.parse(session == null ? judge.complete(rules, context)
-                            : session.text(rules, context, 1024));
-                }
-            } catch (IOException | JsonParseException | IllegalStateException | IllegalArgumentException invalid) {
-                throw new Failure("LLM_UNAVAILABLE", invalid);
-            }
-            span.setAttribute("playly.validation.score", decision.score());
-            span.setAttribute("playly.validation.allowed", decision.allowed());
-            if (!decision.accepted()) throw new Failure("UNSUPPORTED_GAME_REQUEST", null);
-            return decision.score();
-        } finally {
-            span.end();
-        }
     }
 
     private SandboxBuild runSandbox(byte[] archive) throws IOException, InterruptedException {

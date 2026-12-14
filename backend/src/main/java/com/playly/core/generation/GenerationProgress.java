@@ -12,7 +12,7 @@ final class GenerationProgress {
     }
 
     private static final List<Phase> PLAN = List.of(
-            Phase.QUEUE, Phase.PREPARATION, Phase.GENERATION, Phase.GAME_MODERATION,
+            Phase.QUEUE, Phase.PREPARATION, Phase.GENERATION,
             Phase.BUILD_AND_TEST, Phase.STORAGE, Phase.PACKAGE_VERIFICATION);
 
     enum State { PENDING, ACTIVE, COMPLETED, FAILED, SKIPPED }
@@ -41,7 +41,7 @@ final class GenerationProgress {
         var planned = switch (current) {
             case REPAIR -> Phase.GENERATION;
             case REQUEST_MODERATION -> Phase.PREPARATION;
-            case SECURITY_REVIEW, REQUIREMENTS_REVIEW -> Phase.GAME_MODERATION;
+            case GAME_MODERATION, SECURITY_REVIEW, REQUIREMENTS_REVIEW -> Phase.GENERATION;
             case FINAL_REVIEW -> Phase.BUILD_AND_TEST;
             default -> current;
         };

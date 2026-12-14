@@ -60,8 +60,7 @@ public final class GenerationWorker {
                 var langfuse = new LangfuseClient(http);
                 boolean mockModels = Boolean.parseBoolean(env("PLAYLY_MOCK_MODELS", "false"));
                 if (mockModels) System.out.println("PlayLy uses local model responses.");
-                var generation = new GenerationPipeline(http, tracer,
-                        langfuse.pinnedPrompt("playly-" + GenerationPipeline.POLICY_VERSION, GenerationPipeline.policy()), mockModels);
+                var generation = new GenerationPipeline(http, tracer, mockModels);
                 run(tracer, storage, generation, langfuse, mockModels);
             }
         }

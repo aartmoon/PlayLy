@@ -14,6 +14,8 @@ final class GameSourceGenerator {
     private static final Gson JSON = new Gson();
     private static final String INSTRUCTIONS = """
             Write a playable original single-player 2D browser game using Phaser 3 and TypeScript.
+            Keep combat fictional. Do not generate real-world threats, instructions for harming people,
+            or simulations that reproduce real attacks. Use fictional characters and settings instead.
             Implement the user's mechanics and support touch input. Use the HTML host element #game.
             The trusted HTML shell provides the #game host. Implement the HUD and all interactive
             controls within Phaser. Do not create or query DOM controls.

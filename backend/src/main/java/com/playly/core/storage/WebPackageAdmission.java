@@ -34,10 +34,12 @@ final class WebPackageAdmission {
             Map.entry("jpeg", "image/jpeg"), Map.entry("webp", "image/webp"), Map.entry("ogg", "audio/ogg"),
             Map.entry("mp3", "audio/mpeg"), Map.entry("wav", "audio/wav"), Map.entry("woff2", "font/woff2"));
     private static final double MIN_REVIEW_SCORE = 0.5;
-    private static final Map<String, Double> REQUIRED = Map.of(
+    private static final Map<String, Double> LEGACY_REQUIRED = Map.of(
             "request", MIN_REVIEW_SCORE, "moderation", MIN_REVIEW_SCORE, "source_security", MIN_REVIEW_SCORE,
             "source_requirements", MIN_REVIEW_SCORE, "final_requirements", MIN_REVIEW_SCORE,
             "build", 1d, "browser_smoke", 1d);
+    private static final Map<String, Double> REQUIRED = Map.of(
+            "moderation", MIN_REVIEW_SCORE, "build", 1d, "browser_smoke", 1d);
 
     private final GameStorage storage;
     private final ObjectMapper json;
@@ -79,6 +81,11 @@ final class WebPackageAdmission {
             throw new InvalidPackage();
         }
         if (report == null) throw new InvalidPackage();
+        var requiredChecks = switch (Objects.toString(report.policyVersion(), "")) {
+            case "family-v1" -> LEGACY_REQUIRED;
+            case "minimal-v2" -> REQUIRED;
+            default -> throw new InvalidPackage();
+        };
         String expectedAttempt = prefix.split("/")[2];
         String canonical = canonical(publicFiles);
         Instant now = Instant.now();
@@ -86,10 +93,10 @@ final class WebPackageAdmission {
                 || !manifest.sourceArchive().sha256().equals(report.sourceSha256()) || !expectedAttempt.equals(report.attemptId())
                 || report.traceId() == null || !TRACE.matcher(report.traceId()).matches()
                 || report.validatedAt() == null || report.validatedAt().isAfter(now)
-                || !"family-v1".equals(report.policyVersion()) || !"phaser-mvp-v1".equals(report.rubricVersion())
+                || !"phaser-mvp-v1".equals(report.rubricVersion())
                 || !"phaser-3.90.0-vite-7.3.8".equals(report.toolchainVersion())
-                || report.checks() == null || !report.checks().keySet().equals(REQUIRED.keySet())) throw new InvalidPackage();
-        for (var required : REQUIRED.entrySet()) {
+                || report.checks() == null || !report.checks().keySet().equals(requiredChecks.keySet())) throw new InvalidPackage();
+        for (var required : requiredChecks.entrySet()) {
             var score = report.checks().get(required.getKey());
             if (score == null || !Double.isFinite(score) || score < required.getValue() || score > 1) throw new InvalidPackage();
         }

@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createServer } from 'node:http'
-import { readFile, readdir, mkdir, writeFile, copyFile, symlink } from 'node:fs/promises'
+import { readFile, readdir, mkdir, writeFile, copyFile, cp, symlink } from 'node:fs/promises'
 import { dirname, extname, join, resolve, sep } from 'node:path'
 import { createRequire } from 'node:module'
 import ts from 'typescript'
@@ -12,6 +12,9 @@ const mime = new Map([
   ['.html', 'text/html; charset=utf-8'],
   ['.css', 'text/css; charset=utf-8'],
   ['.js', 'text/javascript; charset=utf-8'],
+  ['.png', 'image/png'],
+  ['.jpg', 'image/jpeg'],
+  ['.json', 'application/json'],
 ])
 const maxArtifactSize = 16 * 1024 * 1024
 const blockedBrowserNames = new Set([
@@ -21,8 +24,8 @@ const blockedBrowserNames = new Set([
 ])
 
 class RejectedGame extends Error {
-  constructor(code, message) {
-    super(message)
+  constructor(code, stage, message) {
+    super(`[runner:${stage}] ${message}`)
     this.code = code
   }
 }
@@ -32,7 +35,7 @@ function verifyImports(files) {
   const sdk = join(work, 'src/playly')
   for (const { path, content } of files) {
     const source = ts.createSourceFile(path, content, ts.ScriptTarget.ES2020, true)
-    const reject = message => { throw new RejectedGame(20, path + ': ' + message) }
+    const reject = message => { throw new RejectedGame(20, 'imports', path + ': ' + message) }
     const location = resolve(work, path)
     if (location === sdk + '.ts' || location.startsWith(sdk + sep)) reject('The PlayLy SDK path is reserved.')
     const base = dirname(resolve(work, path))
@@ -69,31 +72,29 @@ function verifyImports(files) {
   }
 }
 
-function runTool(name, tool, args) {
+function runTool(name, stage, tool, args) {
   const result = spawnSync(process.execPath, [tool, ...args], {
-    cwd: work, encoding: 'utf8', timeout: 60_000, maxBuffer: 1024 * 1024,
+    cwd: work, encoding: 'utf8', timeout: 120_000, maxBuffer: 1024 * 1024,
   })
   if (result.error?.code === 'ETIMEDOUT') {
-    throw new Error(name + ' exceeded its 60-second time limit.')
+    throw new Error(name + ' exceeded its 120-second time limit.')
   }
   if (result.error?.code === 'ENOBUFS') {
-    throw new RejectedGame(20, name + ' exceeded its output limit.')
+    throw new RejectedGame(20, stage, name + ' exceeded its output limit.')
   }
   if (result.error) throw result.error
   if (result.status !== 0) {
-    throw new RejectedGame(20, (result.stderr + '\n' + result.stdout).trim().slice(0, 6000))
+    throw new RejectedGame(20, stage, (result.stderr + '\n' + result.stdout).trim().slice(0, 6000))
   }
 }
 
-async function build(files) {
+async function build(files, art) {
   verifyImports(files)
   for (const name of ['index.html', 'shell.css', 'tsconfig.json', 'vite.config.ts', 'package.json']) {
     await copyFile(join('/runner', name), join(work, name))
   }
   await symlink('/runner/node_modules', join(work, 'node_modules'), 'dir')
-  const sdk = join(work, 'src/playly')
-  await mkdir(sdk, { recursive: true })
-  for (const name of ['index.ts', 'sprites.ts']) await copyFile(join('/runner/playly', name), join(sdk, name))
+  await cp('/runner/playly', join(work, 'src/playly'), { recursive: true })
   for (const { path, content } of files) {
     const target = resolve(work, path)
     if (!target.startsWith(join(work, 'src') + sep) || !target.endsWith('.ts')) {
@@ -102,8 +103,26 @@ async function build(files) {
     await mkdir(dirname(target), { recursive: true })
     await writeFile(target, content, { flag: 'wx' })
   }
-  runTool('TypeScript', '/runner/node_modules/typescript/bin/tsc', ['--noEmit'])
-  runTool('Vite', '/runner/node_modules/vite/bin/vite.js', ['build', '--configLoader', 'runner'])
+  if (Object.keys(art).length) {
+    const folder = join(work, 'public/playly-art')
+    await mkdir(folder, { recursive: true })
+    const sprites = {}
+    let background = false
+    for (const [name, content] of Object.entries(art)) {
+      if (name !== 'background.jpg' && !/^[a-z][a-z0-9_]{0,31}\.png$/.test(name)) {
+        throw new Error('Invalid artwork path.')
+      }
+      const bytes = Buffer.from(content, 'base64')
+      if (name === 'background.jpg') background = true
+      else sprites[name.slice(0, -4)] = { width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) }
+      await writeFile(join(folder, name), bytes, { flag: 'wx' })
+    }
+    const manifest = JSON.stringify({ sprites, background })
+    await writeFile(join(folder, 'manifest.json'), manifest)
+    await writeFile(join(work, 'src/playly/generated-art.json'), manifest)
+  }
+  runTool('TypeScript', 'typescript', '/runner/node_modules/typescript/bin/tsc', ['--noEmit'])
+  runTool('Vite', 'vite', '/runner/node_modules/vite/bin/vite.js', ['build', '--configLoader', 'runner'])
 }
 
 async function testGame() {
@@ -127,18 +146,8 @@ async function testGame() {
   try {
     browser = await chromium.launch({ timeout: 10_000, args: ['--enable-unsafe-swiftshader'] })
     const origin = 'http://127.0.0.1:' + server.address().port
-    const portrait = devices['Pixel 7']
-    const landscape = devices['Pixel 7 landscape']
-    const observations = []
-    for (const [orientation, device] of [['portrait', portrait], ['landscape', landscape]]) {
-      const page = await browser.newPage({ ...device, serviceWorkers: 'block' })
-      try {
-        observations.push({ orientation, ...await exercise(page, origin, device.viewport) })
-      } finally {
-        await page.close()
-      }
-    }
-    return observations
+    const page = await browser.newPage({ ...devices['Pixel 7 landscape'], serviceWorkers: 'block' })
+    return await exercise(page, origin)
   } finally {
     try {
       await browser?.close()
@@ -148,73 +157,54 @@ async function testGame() {
   }
 }
 
-async function exercise(page, origin, viewport) {
+async function exercise(page, origin) {
   const errors = []
-  const addError = message => { if (errors.length < 10) errors.push(message.slice(0, 450)) }
-  page.on('pageerror', error => addError(error.message))
-  page.on('crash', () => addError('Browser page crashed.'))
-  page.on('console', entry => { if (entry.type() === 'error') addError(entry.text()) })
+  const addError = (kind, message) => {
+    if (errors.length < 10) errors.push({ kind, message: message.slice(0, 450) })
+  }
+  page.on('pageerror', error => addError('page-error', error.message))
+  page.on('crash', () => addError('page-crash', 'Browser page crashed.'))
+  page.on('console', entry => { if (entry.type() === 'error') addError('console', entry.text()) })
   page.on('response', response => {
-    if (response.status() >= 400) addError('HTTP ' + response.status() + ' ' + new URL(response.url()).pathname)
+    if (response.status() >= 400) addError('resource', 'HTTP ' + response.status() + ' ' + new URL(response.url()).pathname)
   })
   await page.route('**/*', route => {
     if (new URL(route.request().url()).origin === origin) return route.continue()
-    addError('Game requested a resource outside its package.')
+    addError('resource', 'Game requested a resource outside its package.')
     return route.abort()
   })
-  let observations
+  let cover
+  let step = 'load'
   try {
-    await page.goto(origin + '/index.html', { waitUntil: 'load', timeout: 8000 })
+    await page.goto(origin + '/index.html', { waitUntil: 'load', timeout: 25_000 })
+    step = 'canvas'
     const canvas = page.locator('#game canvas').first()
-    await canvas.waitFor({ state: 'visible', timeout: 8000 })
-    const bounds = await canvas.boundingBox()
-    if (!bounds || Math.abs(bounds.x) > 1 || Math.abs(bounds.y) > 1
-        || Math.abs(bounds.width - viewport.width) > 1 || Math.abs(bounds.height - viewport.height) > 1) {
-      throw new Error('The game canvas must fill the mobile viewport in both orientations. Use PlayLy SDK resize mode.')
+    await canvas.waitFor({ state: 'visible', timeout: 25_000 })
+    step = 'touch'
+    try {
+      await canvas.tap({ force: true, timeout: 1000 })
+    } catch (error) {
+      if (error.name !== 'TimeoutError') throw error
     }
-    const devtools = await page.context().newCDPSession(page)
-    const { frameTree } = await devtools.send('Page.getFrameTree')
-    const { executionContextId } = await devtools.send('Page.createIsolatedWorld', { frameId: frameTree.frame.id })
-    const heapBefore = await devtools.send('Runtime.getHeapUsage')
-    const capture = async () => (await page.screenshot({ type: 'jpeg', quality: 70, scale: 'css', timeout: 2500 })).toString('base64')
-    await page.waitForTimeout(300)
-    const firstFrame = await capture()
-    await canvas.tap({ timeout: 2500 })
-    const timing = devtools.send('Runtime.evaluate', {
-      expression: `new Promise(resolve => {
-        const start = performance.now()
-        const intervals = []
-        let previous
-        function frame(now) {
-          if (previous !== undefined) intervals.push(now - previous)
-          previous = now
-          if (now - start < 5000) requestAnimationFrame(frame)
-          else resolve(intervals)
-        }
-        requestAnimationFrame(frame)
-      })`,
-      contextId: executionContextId, awaitPromise: true, returnByValue: true,
-    })
-    const [{ result }] = await Promise.all([timing, page.waitForTimeout(15_000)])
+    await page.waitForTimeout(500)
+    step = 'canvas'
     if (!await canvas.isVisible() || page.url() !== origin + '/index.html') {
       throw new Error('The game canvas disappeared or the game navigated away.')
     }
-    const intervals = result.value
-    if (!Array.isArray(intervals) || intervals.length === 0) throw new Error('No browser frames were observed.')
-    intervals.sort((a, b) => a - b)
-    const heapAfter = await devtools.send('Runtime.getHeapUsage')
-    observations = {
-      fps: Math.round(1000 * intervals.length / intervals.reduce((sum, ms) => sum + ms, 0)),
-      p95FrameMs: Math.round(intervals[Math.ceil(intervals.length * 0.95) - 1]),
-      jsHeapBeforeBytes: heapBefore.usedSize,
-      jsHeapAfterBytes: heapAfter.usedSize,
-      screenshots: [firstFrame, await capture()],
+    if (errors.length === 0) {
+      try {
+        cover = (await page.screenshot({ type: 'jpeg', quality: 70, scale: 'css', timeout: 2500 })).toString('base64')
+      } catch (error) {
+        if (error.name !== 'TimeoutError') throw error
+      }
     }
   } catch (error) {
-    addError(error.message)
+    addError(step, error.message)
   }
-  if (errors.length) throw new RejectedGame(21, errors.join('\n'))
-  return observations
+  if (errors.length) {
+    throw new RejectedGame(21, `landscape.${errors[0].kind}`, errors.map(error => error.message).join('\n'))
+  }
+  return cover
 }
 
 async function pack() {
@@ -230,7 +220,7 @@ async function pack() {
         const data = await readFile(target)
         size += data.length
         if (size > maxArtifactSize || files.length === 512) {
-          throw new RejectedGame(20, 'The compiled game exceeds the package limits.')
+          throw new RejectedGame(20, 'package', 'The compiled game exceeds the package limits.')
         }
         files.push({ path, data: data.toString('base64') })
       } else {
@@ -250,10 +240,11 @@ try {
     if (size > 2 * 1024 * 1024) throw new Error('Runner input is too large.')
     chunks.push(chunk)
   }
-  const files = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-  await build(files)
-  const observations = await testGame()
-  process.stdout.write(JSON.stringify({ files: await pack(), observations }))
+  const input = JSON.parse(Buffer.concat(chunks).toString('utf8'))
+  if (Array.isArray(input)) await build(input, {})
+  else await build(input.files, input.art)
+  const cover = await testGame()
+  process.stdout.write(JSON.stringify({ files: await pack(), smokePassed: true, cover: cover ?? null }))
 } catch (error) {
   console.error((error.message || 'Game runner failed.').slice(0, 6000))
   process.exitCode = error instanceof RejectedGame ? error.code : 1

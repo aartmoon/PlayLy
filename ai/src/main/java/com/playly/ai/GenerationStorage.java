@@ -1,5 +1,6 @@
 package com.playly.ai;
 
+import com.playly.ai.plan.RouterArtwork;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import com.playly.ai.plan.GenerationPipeline;
@@ -26,7 +27,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
-final class GenerationStorage implements AutoCloseable {
+final class GenerationStorage implements AutoCloseable, RouterArtwork.Cache {
     static final Gson JSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final int MAX_ARCHIVE = 2 * 1024 * 1024;
     private static final Map<String, String> TYPES = Map.ofEntries(
@@ -92,10 +93,10 @@ final class GenerationStorage implements AutoCloseable {
             }
         }
         var archive = file(prefix, "source.json", "private/source.json", build.sources());
-        var cover = file(prefix, "cover.jpg", "preview/cover.jpg", build.coverJpeg());
+        var cover = build.coverJpeg() == null ? null : file(prefix, "cover.jpg", "preview/cover.jpg", build.coverJpeg());
         var report = new Report(build.artifactSha256(), build.sourceSha256(), attempt, traceId,
                 Instant.now().toString(), GenerationPipeline.POLICY_VERSION, GenerationPipeline.RUBRIC_VERSION,
-                GenerationPipeline.TOOLCHAIN_VERSION, build.checks(), cover.sha256());
+                GenerationPipeline.TOOLCHAIN_VERSION, build.checks(), cover == null ? null : cover.sha256());
         byte[] reportBytes = jsonBytes(report);
         var validation = file(prefix, "validation.json", "private/validation.json", reportBytes);
         var manifest = new Manifest("2.0", "2.0.0", spec, List.copyOf(assets), archive, validation, sign(reportBytes), cover);
@@ -117,6 +118,39 @@ final class GenerationStorage implements AutoCloseable {
             if (previous == null) throw new IOException("Stored result is unavailable");
             return previous;
         }
+    }
+
+    @Override
+    public java.util.Map<String, String> readArt(String hash) throws IOException {
+        var bytes = read(artKey(hash), MAX_ARCHIVE);
+        if (bytes == null) return null;
+        return JSON.fromJson(new String(bytes, StandardCharsets.UTF_8),
+                new com.google.gson.reflect.TypeToken<java.util.Map<String, String>>() {}.getType());
+    }
+
+    @Override
+    public void saveArt(String hash, java.util.Map<String, String> files) {
+        try {
+            put(artKey(hash), "application/json", jsonBytes(files), true);
+        } catch (S3Exception error) {
+            if (error.statusCode() != 412) throw error;
+        }
+    }
+
+    @Override
+    public boolean reserveArt(UUID generationId) {
+        try {
+            put("art-requests/" + generationId + ".json", "application/json", new byte[]{'{', '}'}, true);
+            return true;
+        } catch (S3Exception error) {
+            if (error.statusCode() == 412) return false;
+            throw error;
+        }
+    }
+
+    private static String artKey(String hash) {
+        if (!hash.matches("[a-f0-9]{64}")) throw new IllegalArgumentException("Invalid artwork hash");
+        return "art-cache/" + hash + ".json";
     }
 
     private static String outcomeKey(UUID id) { return "generations/" + id + "/outcome/result.json"; }

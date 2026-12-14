@@ -65,11 +65,11 @@ public final class RunnerServer {
             try {
                 byte[] body = exchange.getRequestBody().readNBytes(MAX_INPUT + 1);
                 if (body.length > MAX_INPUT) throw new IllegalArgumentException();
-                var source = GeneratedSources.parseArchive(new String(body, StandardCharsets.UTF_8));
+                var project = ArtProject.read(new String(body, StandardCharsets.UTF_8));
                 var temporary = Files.createTempDirectory("playly-build-");
                 try {
                     var runner = new DockerGameRunner(temporary.resolve("dist"), runtime);
-                    respond(exchange, 200, runner.runBuild(source));
+                    respond(exchange, 200, runner.runBuild(project));
                 } finally {
                     DockerGameRunner.deleteTree(temporary);
                 }

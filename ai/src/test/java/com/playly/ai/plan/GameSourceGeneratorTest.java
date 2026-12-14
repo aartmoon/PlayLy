@@ -36,7 +36,7 @@ class GameSourceGeneratorTest {
     }
 
     @Test
-    void limitsIncompleteGenerationToFiveCalls() throws Exception {
+    void limitsIncompleteGenerationToTenCalls() throws Exception {
         var calls = new AtomicInteger();
         var generator = new GameSourceGenerator((instructions, context) -> {
             calls.incrementAndGet();
@@ -45,8 +45,8 @@ class GameSourceGeneratorTest {
         var failure = assertThrows(IOException.class, () -> generator.generate("Make a platformer", Map.of(), files -> {
             throw new AssertionError("An incomplete game reached the sandbox");
         }));
-        assertTrue(failure.getMessage().contains("five"));
-        assertEquals(5, calls.get());
+        assertTrue(failure.getMessage().contains("10 model calls"));
+        assertEquals(10, calls.get());
     }
 
     @Test
@@ -87,7 +87,7 @@ class GameSourceGeneratorTest {
         assertThrows(IOException.class, () -> generator.generate("Make a platformer", Map.of(), files -> {
             throw new GameSourceGenerator.RejectedBuild("Canvas missing");
         }));
-        assertEquals(3, calls.get());
+        assertEquals(5, calls.get());
         calls.set(0);
         assertThrows(IOException.class, () -> generator.generate("Make a platformer", Map.of(), files -> {
             throw new IOException("Docker stopped");

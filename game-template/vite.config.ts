@@ -6,7 +6,7 @@ export default defineConfig(({ mode }) => ({
     target: 'es2020',
     sourcemap: false,
     rollupOptions: mode === 'template' ? {
-      input: { platformer: 'index.html', scenarios: 'scenarios.html' },
+      input: { platformer: 'index.html', scenarios: 'scenarios.html', dustRun: 'dust-run.html' },
     } : undefined,
   },
 }))

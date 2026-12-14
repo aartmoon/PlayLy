@@ -11,6 +11,7 @@ import java.util.Base64;
 import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
@@ -48,16 +49,16 @@ final class DockerGameRunner {
     }
 
     Path build(List<GeneratedSources.SourceFile> sources) throws IOException, InterruptedException {
-        return writePackage(runBuild(sources));
+        return writePackage(runBuild(new ArtProject(sources, Map.of())));
     }
 
-    byte[] runBuild(List<GeneratedSources.SourceFile> sources) throws IOException, InterruptedException {
+    byte[] runBuild(ArtProject project) throws IOException, InterruptedException {
         var temporary = Files.createTempDirectory("playly-runner-");
         try {
             var input = temporary.resolve("input.json");
             var result = temporary.resolve("result.json");
             var log = temporary.resolve("runner.log");
-            Files.writeString(input, JSON.toJson(sources));
+            Files.writeString(input, project.serialize());
             runContainer(input, result, log);
             if (Files.size(result) > RunnerServer.MAX_OUTPUT) {
                 throw new IOException("Game sandbox response exceeds the size limit.");
@@ -80,7 +81,7 @@ final class DockerGameRunner {
         var process = new ProcessBuilder(args).redirectInput(input.toFile()).redirectOutput(result.toFile())
                 .redirectError(log.toFile()).start();
         try {
-            if (!process.waitFor(150, TimeUnit.SECONDS)) {
+            if (!process.waitFor(300, TimeUnit.SECONDS)) {
                 throw new IOException("Game sandbox exceeded its time limit.");
             }
             var status = process.exitValue();

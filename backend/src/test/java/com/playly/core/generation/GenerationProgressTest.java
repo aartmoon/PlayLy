@@ -18,7 +18,7 @@ class GenerationProgressTest {
                 new GenerationProgress.Arrival(GENERATION, created.plusSeconds(12)));
 
         var running = GenerationProgress.calculate(times, created, null, created.plusSeconds(16), "RUNNING");
-        assertEquals(7, running.remainingStages());
+        assertEquals(4, running.remainingStages());
         assertEquals(new GenerationProgress.Step(QUEUE, COMPLETED, 5L), running.steps().get(0));
         assertEquals(new GenerationProgress.Step(GENERATION, ACTIVE, 4L), running.steps().get(2));
 
@@ -37,7 +37,7 @@ class GenerationProgressTest {
                 new GenerationProgress.Arrival(REPAIR, created.plusSeconds(12)));
 
         var progress = GenerationProgress.calculate(times, created, null, created.plusSeconds(15), "RUNNING");
-        assertEquals(7, progress.remainingStages());
+        assertEquals(4, progress.remainingStages());
         assertEquals(new GenerationProgress.Step(REQUIREMENTS_REVIEW, COMPLETED, 3L), progress.steps().get(2));
         assertEquals(new GenerationProgress.Step(REPAIR, ACTIVE, 3L), progress.steps().get(3));
         assertEquals(new GenerationProgress.Step(GAME_MODERATION, PENDING, null), progress.steps().get(4));

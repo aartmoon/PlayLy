@@ -1,5 +1,55 @@
 import Phaser from 'phaser'
 import { spritesheet } from './sprites'
+import spaceSprites from './art/space-sprites.png?inline'
+import spaceNebula from './art/space-nebula.jpg?inline'
+
+type GameArtManifest = { sprites: Record<string, { width: number; height: number }>; background: boolean }
+
+const gameArtFiles = import.meta.glob<GameArtManifest>('./generated-art.json', { eager: true, import: 'default' })
+const gameArt = gameArtFiles['./generated-art.json']
+
+/** Queue the generated files available in this package. Call from preload. */
+export function preloadGameArt(scene: Phaser.Scene): void {
+  if (!gameArt) return
+  const loadType = scene.load.imageLoadType
+  scene.load.imageLoadType = 'HTMLImageElement'
+  for (const name of Object.keys(gameArt.sprites)) {
+    if (!scene.textures.exists('game-art-' + name)) scene.load.image('game-art-' + name, './playly-art/' + name + '.png')
+  }
+  if (gameArt.background && !scene.textures.exists('game-art-background')) {
+    scene.load.image('game-art-background', './playly-art/background.jpg')
+  }
+  scene.load.imageLoadType = loadType
+}
+
+/** Resolve a generated texture after preload, or let the scene use its own fallback. */
+export function gameArtTexture(scene: Phaser.Scene, name: string): string | undefined {
+  const key = 'game-art-' + name
+  return scene.textures.exists(key) ? key : undefined
+}
+
+export const spaceArt = {
+  atlas: 'playly-space-sprites', background: 'playly-space-nebula',
+  ship: 'ship', asteroid: 'asteroid', crystal: 'crystal',
+} as const
+
+/** Load the illustrated space kit in preload. Use the named frames with spaceArt.atlas. */
+export function preloadSpaceArt(scene: Phaser.Scene): void {
+  const { atlas, background, ship, asteroid, crystal } = spaceArt
+  if (!scene.textures.exists(atlas)) {
+    scene.load.once('filecomplete-image-' + atlas, () => {
+      const texture = scene.textures.get(atlas)
+      const source = texture.getSourceImage()
+      const width = Math.floor(source.width / 2)
+      const height = Math.floor(source.height / 2)
+      texture.add(ship, 0, 0, 0, width, height)
+      texture.add(asteroid, 0, width, 0, width, height)
+      texture.add(crystal, 0, 0, height, width, height)
+    })
+    scene.load.image(atlas, spaceSprites)
+  }
+  if (!scene.textures.exists(background)) scene.load.image(background, spaceNebula)
+}
 
 /** Select once at launch. Cap density and framebuffer area so a phone can still render smoothly. */
 export function renderDensity(): number {

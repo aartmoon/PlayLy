@@ -3,7 +3,8 @@ package com.playly.core.storage;
 import com.playly.core.storage.GameStorage.InvalidPackage;
 import com.playly.core.storage.GameStorage.Manifest;
 import com.playly.core.storage.GameStorage.StoredFile;
-import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import tools.jackson.databind.json.JsonMapper;
 
 import javax.crypto.Mac;
@@ -23,8 +24,9 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 class WebPackageAdmissionTest {
-    @Test
-    void requiresSignatureBoundToTheActualPackage() throws Exception {
+    @ParameterizedTest
+    @ValueSource(strings = {"family-v1", "minimal-v2"})
+    void requiresSignatureBoundToTheActualPackage(String policy) throws Exception {
         var json = new JsonMapper();
         var storage = mock(GameStorage.class);
         when(storage.bucket()).thenReturn("games");
@@ -40,12 +42,12 @@ class WebPackageAdmissionTest {
         var js = file(storage, prefix, "public/game.js", "game.js", "application/javascript", new byte[]{2});
         var source = file(storage, prefix, "private/source.json", "source.json", "application/json", new byte[]{3});
         String canonical = "[" + canonical(js) + "," + canonical(descriptor) + "," + canonical(html) + "]";
-        var scores = Map.of("request", 0.5d, "moderation", 0.5d, "source_security", 0.5d, "source_requirements", 0.5d,
+        var scores = "minimal-v2".equals(policy) ? Map.of("moderation", 0.5d, "build", 1d, "browser_smoke", 1d) : Map.of("request", 0.5d, "moderation", 0.5d, "source_security", 0.5d, "source_requirements", 0.5d,
                 "build", 1d, "browser_smoke", 1d, "final_requirements", 0.5d);
         var report = json.writeValueAsBytes(Map.of(
                 "artifactSha256", sha(canonical.getBytes(StandardCharsets.UTF_8)), "sourceSha256", source.sha256(),
                 "attemptId", attempt, "traceId", "12345678901234567890123456789012", "validatedAt", Instant.now().toString(),
-                "policyVersion", "family-v1", "rubricVersion", "phaser-mvp-v1",
+                "policyVersion", policy, "rubricVersion", "phaser-mvp-v1",
                 "toolchainVersion", "phaser-3.90.0-vite-7.3.8", "checks", scores));
         var validation = file(storage, prefix, "private/validation.json", "validation.json", "application/json", report);
         var mac = Mac.getInstance("HmacSHA256");

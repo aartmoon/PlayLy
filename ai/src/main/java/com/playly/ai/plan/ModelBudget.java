@@ -43,6 +43,10 @@ final class ModelBudget {
     }
 
     void addRouter(JsonObject usage) throws IOException {
+        cost = cost.add(routerCost(usage));
+    }
+
+    static BigDecimal routerCost(JsonObject usage) throws IOException {
         var raw = usage == null ? null : usage.get("cost");
         if (raw == null || !raw.isJsonPrimitive() || !raw.getAsJsonPrimitive().isNumber()) {
             throw new IOException("RouterAI did not report the billed cost.");
@@ -52,7 +56,7 @@ final class ModelBudget {
             if (rubles.signum() < 0 || Math.abs((long) rubles.scale()) > 32 || rubles.precision() > 32) {
                 throw new IOException("RouterAI reported an invalid billed cost.");
             }
-            cost = cost.add(rubles);
+            return rubles;
         } catch (NumberFormatException invalid) {
             throw new IOException("RouterAI reported an invalid billed cost.", invalid);
         }

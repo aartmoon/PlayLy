@@ -12,9 +12,8 @@ final class GenerationProgress {
     }
 
     private static final List<Phase> PLAN = List.of(
-            Phase.QUEUE, Phase.PREPARATION, Phase.REQUEST_MODERATION, Phase.GENERATION, Phase.GAME_MODERATION,
-            Phase.SECURITY_REVIEW, Phase.REQUIREMENTS_REVIEW, Phase.BUILD_AND_TEST,
-            Phase.FINAL_REVIEW, Phase.STORAGE, Phase.PACKAGE_VERIFICATION);
+            Phase.QUEUE, Phase.PREPARATION, Phase.GENERATION, Phase.GAME_MODERATION,
+            Phase.BUILD_AND_TEST, Phase.STORAGE, Phase.PACKAGE_VERIFICATION);
 
     enum State { PENDING, ACTIVE, COMPLETED, FAILED, SKIPPED }
 
@@ -39,7 +38,14 @@ final class GenerationProgress {
         }
 
         var current = arrivals.getLast().phase();
-        int planPosition = PLAN.indexOf(current == Phase.REPAIR ? Phase.GENERATION : current);
+        var planned = switch (current) {
+            case REPAIR -> Phase.GENERATION;
+            case REQUEST_MODERATION -> Phase.PREPARATION;
+            case SECURITY_REVIEW, REQUIREMENTS_REVIEW -> Phase.GAME_MODERATION;
+            case FINAL_REVIEW -> Phase.BUILD_AND_TEST;
+            default -> current;
+        };
+        int planPosition = PLAN.indexOf(planned);
         var remaining = PLAN.subList(planPosition + 1, PLAN.size());
         for (var phase : remaining) {
             steps.add(new Step(phase, finished == null ? State.PENDING : State.SKIPPED, null));

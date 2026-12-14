@@ -36,7 +36,9 @@ def prepare(directory, variants):
         parsed = json.loads(result.stdout)
         assert any(entry["path"] == "index.html" for entry in parsed["files"])
         assert any(base64.b64decode(entry["data"]) for entry in parsed["files"] if entry["path"].endswith(".js"))
-        assert [entry["orientation"] for entry in parsed["observations"]] == ["portrait", "landscape"]
+        assert parsed["smokePassed"]
+        if parsed["cover"] is not None:
+            assert base64.b64decode(parsed["cover"]).startswith(b"\xff\xd8\xff")
         (directory / f"{name}.json").write_bytes(result.stdout)
 
 
@@ -56,6 +58,11 @@ def serve(directory, variants):
                     if self.headers.get("Authorization") != "Bearer " + token:
                         self.send_error(404)
                         return
+                    if payload == UNPLAYABLE:
+                        self.send_response(422)
+                        self.end_headers()
+                        self.wfile.write(b"[runner:landscape.canvas] Game canvas did not appear.")
+                        return
                     for color, files in variants.items():
                         if payload == files:
                             self.send_json(artifacts[color])
@@ -69,7 +76,9 @@ def serve(directory, variants):
                     if prompt == CREATE and context["currentFiles"] == []:
                         files = UNPLAYABLE
                     elif (prompt == CREATE and context["currentFiles"] == UNPLAYABLE
-                          and context["diagnostics"] == "Complete the core gameplay loop specified in the brief."):
+                          and context["diagnostics"].startswith("[runner:landscape.canvas]")):
+                        files = SOURCES["cyan"]
+                    elif prompt == DENY:
                         files = SOURCES["cyan"]
                     elif prompt == EDIT and context["currentFiles"] == SOURCES["cyan"]:
                         files = SOURCES["orange"]
@@ -78,20 +87,8 @@ def serve(directory, variants):
                         return
                     response = {"files": files, "done": True, "remaining": ""}
                 elif self.path == "/judge":
-                    if "observations" in context:
-                        images = content[1:] if isinstance(content, list) else []
-                        if len(images) != 4 or any(part.get("type") != "image_url" for part in images):
-                            self.send_error(400)
-                            return
                     allowed = context.get("request") != DENY
-                    rules = payload["messages"][0]["content"]
-                    if "binary preflight check" in rules:
-                        if context.get("files") == UNPLAYABLE:
-                            response = {"allowed": False, "score": 0, "issue": "core_mechanic"}
-                        else:
-                            response = {"allowed": True, "score": 0.6, "issue": "none"}
-                    else:
-                        response = {"allowed": allowed, "score": 0.5, "issue": "none"}
+                    response = {"allowed": allowed, "score": 1 if allowed else 0, "issue": "none"}
                 else:
                     self.send_error(404)
                     return

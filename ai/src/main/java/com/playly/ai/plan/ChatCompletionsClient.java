@@ -107,16 +107,21 @@ final class ChatCompletionsClient {
     }
 
     String complete(String instructions, String prompt, List<String> screenshots) throws IOException, InterruptedException {
-        return completeResponse(instructions, prompt, screenshots, null, null).text();
+        return completeResponse(instructions, prompt, screenshots, null, null, false).text();
     }
 
     MeteredResponse completeMetered(String instructions, String prompt, int limit, boolean cloud)
             throws IOException, InterruptedException {
-        return completeResponse(instructions, prompt, List.of(), cloud ? null : limit, cloud ? limit : null);
+        return completeResponse(instructions, prompt, List.of(), cloud ? null : limit, cloud ? limit : null, false);
+    }
+
+    MeteredResponse completeMetered(String instructions, String prompt, int limit)
+            throws IOException, InterruptedException {
+        return completeResponse(instructions, prompt, List.of(), limit, null, true);
     }
 
     private MeteredResponse completeResponse(String instructions, String prompt, List<String> screenshots,
-                                             Integer maxTokens, Integer maxCompletionTokens)
+                                             Integer maxTokens, Integer maxCompletionTokens, boolean disableReasoning)
             throws IOException, InterruptedException {
         Object input = prompt;
         if (!screenshots.isEmpty()) {
@@ -128,7 +133,8 @@ final class ChatCompletionsClient {
             input = parts;
         }
         var payload = new Request(model, List.of(new Message("system", instructions), new Message("user", input)),
-                responseFormat, reasoningEffort, maxTokens, maxCompletionTokens);
+                responseFormat, reasoningEffort, disableReasoning ? java.util.Map.of("effort", "none") : null,
+                maxTokens, maxCompletionTokens);
         var request = HttpRequest.newBuilder(endpoint)
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
@@ -142,9 +148,7 @@ final class ChatCompletionsClient {
                 ? MAX_GENERATION_RESPONSE_BYTES : MAX_RESPONSE_BYTES;
         try {
             response = http.send(request.build(), info -> {
-                if (info.statusCode() < 200 || info.statusCode() >= 300) {
-                    return BodySubscribers.replacing("");
-                }
+                if (info.statusCode() < 200 || info.statusCode() >= 300) return BodySubscribers.replacing("");
                 return BodySubscribers.limiting(BodySubscribers.ofString(StandardCharsets.UTF_8), responseLimit);
             });
         } catch (IOException exception) {
@@ -189,6 +193,7 @@ final class ChatCompletionsClient {
     private record Request(String model, List<Message> messages,
                            @SerializedName("response_format") ResponseFormat responseFormat,
                            @SerializedName("reasoning_effort") String reasoningEffort,
+                           java.util.Map<String, String> reasoning,
                            @SerializedName("max_tokens") Integer maxTokens,
                            @SerializedName("max_completion_tokens") Integer maxCompletionTokens) {}
     private record ResponseFormat(String type, @SerializedName("json_schema") ResponseSchema schema) {}

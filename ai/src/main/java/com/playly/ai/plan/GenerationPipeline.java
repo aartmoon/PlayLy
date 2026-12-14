@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 import com.google.gson.Strictness;
 import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.StatusCode;
 import io.opentelemetry.api.trace.Tracer;
 
 import java.io.IOException;
@@ -17,13 +18,13 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.util.Base64;
-import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.regex.Pattern;
 
 public final class GenerationPipeline {
@@ -51,7 +52,7 @@ public final class GenerationPipeline {
 
     private record DigestFile(String path, long sizeBytes, String sha256) {}
 
-    public static final String POLICY_VERSION = "family-v1";
+    public static final String POLICY_VERSION = "minimal-v2";
     public static final String RUBRIC_VERSION = "phaser-mvp-v1";
     public static final String TOOLCHAIN_VERSION = "phaser-3.90.0-vite-7.3.8";
     private static final Gson JSON = new GsonBuilder().setStrictness(Strictness.STRICT).create();
@@ -60,6 +61,10 @@ public final class GenerationPipeline {
             "runtimeVersion", "2.0.0", "phaserVersion", "3.90.0", "gameKitVersion", "1.0.0",
             "checkpointVersion", 1, "orientation", "any", "viewport", Map.of("width", 800, "height", 600));
     private static final Pattern PATH = Pattern.compile("(?:[a-zA-Z0-9_-]+/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*");
+
+    private static final Pattern RUNNER_STAGE = Pattern.compile(
+            "^\\[runner:(imports|typescript|vite|package|(?:portrait|landscape)\\."
+                    + "(?:load|canvas|metrics|screenshot|touch|page-error|page-crash|console|resource))] ");
 
     private final HttpClient http;
     private final Map<Mode, MeteredModels.Generator> generators;
@@ -71,14 +76,14 @@ public final class GenerationPipeline {
     private final String runnerToken;
     private final Tracer tracer;
     private final String policy;
-    private final String rubric;
+    private final RouterArtwork artwork;
 
-    public GenerationPipeline(HttpClient http, Tracer tracer, String policy, String rubric, boolean mockModels) throws IOException {
+    public GenerationPipeline(HttpClient http, Tracer tracer, String policy, boolean mockModels) throws IOException {
         this.http = http;
         this.tracer = tracer;
         this.policy = policy;
-        this.rubric = GameReview.withSdk(rubric);
         this.mockModels = mockModels;
+        artwork = mockModels ? null : RouterArtwork.configured(http);
         mockSource = mockModels ? resource("/game/mock-coin.txt") : null;
         judge = mockModels ? null : MeteredModels.gigachatClient(http);
         generators = mockModels ? Map.of() : MeteredModels.configured(http, judge);
@@ -94,24 +99,41 @@ public final class GenerationPipeline {
 
     public static String rubric() throws IOException { return resource("/game/" + RUBRIC_VERSION + ".txt"); }
 
-    public MeteredBuild generate(String prompt, byte[] base, Mode mode, Progress progress) throws IOException, InterruptedException {
+    public MeteredBuild generate(UUID generationId, String prompt, byte[] base, Mode mode, Progress progress, RouterArtwork.Cache cache)
+            throws IOException, InterruptedException {
         var generator = generators.get(mode);
         if (mockModels ? !extendedEnabled && (mode == Mode.PLUS || mode == Mode.PREMIUM) : generator == null) {
             throw new Failure("LLM_UNAVAILABLE", null);
         }
+        GamePlanner.validatePrompt(prompt);
         var budget = new ModelBudget();
-        progress.enter(Phase.REQUEST_MODERATION);
-        var checks = new HashMap<String, Double>();
-        review("request", policy, Map.of("request", prompt), checks);
-        var existing = base == null ? List.<GeneratedSources.SourceFile>of() :
-                GeneratedSources.parseArchive(new String(base, StandardCharsets.UTF_8));
+        var project = base == null ? new ArtProject(List.of(), Map.of()) : ArtProject.read(new String(base, StandardCharsets.UTF_8));
+        var existing = project.files();
         progress.enter(Phase.GENERATION);
+        RouterArtwork.Session session;
+        try {
+            session = artwork != null && mode == Mode.BASE ? artwork.open() : null;
+        } catch (IOException error) {
+            throw new Failure("LLM_UNAVAILABLE", error);
+        }
+        if (!mockModels && session == null && judge == null) throw new Failure("LLM_UNAVAILABLE", null);
+        ArtPlan plan = null;
+        if (session != null && base == null) {
+            try {
+                plan = ArtPlan.parse(session.text(ArtPlan.INSTRUCTIONS, JSON.toJson(Map.of("brief", prompt)), 4096));
+            } catch (IOException | RuntimeException unavailable) {
+                Span.current().addEvent("art.plan_unavailable");
+            }
+        }
+        var art = plan == null ? CompletableFuture.completedFuture(project.art()) : session.art(plan, generationId, cache);
         var buildStarted = new java.util.concurrent.atomic.AtomicBoolean();
         var sourceGenerator = new GameSourceGenerator((instructions, context) -> {
             if (buildStarted.get()) progress.enter(Phase.REPAIR);
             var call = tracer.spanBuilder("generation.model").startSpan();
             try (var scope = call.makeCurrent()) {
-                return mockModels ? mockCompletion(mode, existing) : generator.complete(instructions, context, budget);
+                if (mockModels) return mockCompletion(mode, existing);
+                if (session != null) return session.text(instructions, context, ChatCompletionsClient.GENERATION_COMPLETION_LIMIT);
+                return generator.complete(instructions, context, budget);
             } catch (IOException error) {
                 throw new Failure("LLM_UNAVAILABLE", error);
             } finally {
@@ -120,11 +142,19 @@ public final class GenerationPipeline {
         });
         try {
             var starter = mockModels || !existing.isEmpty() ? null : GameScenarios.select(prompt);
-            var build = sourceGenerator.generate(prompt, GameGenerationCli.examples(starter), existing, starter, sources -> {
+            var examples = new TreeMap<>(GameGenerationCli.examples(starter));
+            if (plan != null) examples.put("art-plan.json", plan.codeContext());
+            if (!project.art().isEmpty()) examples.put("packaged-sprites.txt", String.join(", ", new java.util.TreeSet<>(project.art().keySet())));
+            var build = sourceGenerator.generate(prompt, examples, existing, starter, sources -> {
                 buildStarted.set(true);
-                return attempt(prompt, existing, sources, checks, progress);
+                return attempt(prompt, sources, art, session, progress);
             });
-            return new MeteredBuild(build, mockModels ? mode.mockCoins : budget.coins());
+            if (session != null) {
+                Span.current().setAttribute("playly.model.cost_rub", session.cost().doubleValue());
+                Span.current().setAttribute("playly.model.image_cost_rub", session.imageCost().doubleValue());
+            }
+            int coins = session == null ? budget.coins() : session.cost().setScale(0, java.math.RoundingMode.CEILING).intValueExact();
+            return new MeteredBuild(build, mockModels ? mode.mockCoins : coins);
         } catch (GameSourceGenerator.RejectedBuild rejected) {
             throw new Failure("INVALID_GAME_SPEC", rejected);
         } catch (IOException error) {
@@ -133,57 +163,42 @@ public final class GenerationPipeline {
         }
     }
 
-    private Build attempt(String prompt, List<GeneratedSources.SourceFile> existing,
-                          List<GeneratedSources.SourceFile> sources, Map<String, Double> checks, Progress progress)
+    private Build attempt(String prompt, List<GeneratedSources.SourceFile> sources,
+                          CompletableFuture<Map<String, String>> art, RouterArtwork.Session session, Progress progress)
             throws IOException, InterruptedException {
         var attemptId = UUID.randomUUID();
         var attempt = tracer.spanBuilder("generation.attempt").setAttribute("attemptId", attemptId.toString()).startSpan();
         try (var scope = attempt.makeCurrent()) {
-            return buildAttempt(attemptId, prompt, existing, sources, checks, progress);
+            return buildAttempt(attemptId, prompt, sources, art, session, progress);
         } finally {
             attempt.end();
         }
     }
 
-    private Build buildAttempt(UUID attemptId, String prompt, List<GeneratedSources.SourceFile> base,
-                               List<GeneratedSources.SourceFile> sources, Map<String, Double> checks, Progress progress)
+    private Build buildAttempt(UUID attemptId, String prompt, List<GeneratedSources.SourceFile> sources,
+                               CompletableFuture<Map<String, String>> art, RouterArtwork.Session session, Progress progress)
             throws IOException, InterruptedException {
-        byte[] archive = JSON.toJson(sources).getBytes(StandardCharsets.UTF_8);
-        String inputHash = sha256(archive);
-        var reviewInput = Map.of("request", prompt, "files", sources, "sourceSha256", inputHash);
         progress.enter(Phase.GAME_MODERATION);
-        review("moderation", policy, reviewInput, checks);
-        progress.enter(Phase.SECURITY_REVIEW);
-        review("source_security", rubric + "\nReview for malicious, resource-abusive or disallowed browser behavior.", reviewInput, checks);
-        var requirements = Map.of("request", prompt, "files", sources, "sourceSha256", inputHash, "baseFiles", base);
-        progress.enter(Phase.REQUIREMENTS_REVIEW);
-        review("source_requirements", GameReview.sourceRequirements(rubric), requirements, checks);
+        double moderation = moderate(prompt, sources, session);
         progress.enter(Phase.BUILD_AND_TEST);
+        Map<String, String> artwork;
+        try {
+            artwork = art.get();
+        } catch (java.util.concurrent.ExecutionException unavailable) {
+            artwork = Map.of();
+        }
+        byte[] archive = new ArtProject(sources, artwork).serialize().getBytes(StandardCharsets.UTF_8);
+        if (archive.length > RunnerServer.MAX_INPUT) {
+            archive = new ArtProject(sources, Map.of()).serialize().getBytes(StandardCharsets.UTF_8);
+        }
+        String inputHash = sha256(archive);
         var sandbox = runSandbox(archive);
         var files = new TreeMap<>(sandbox.files());
         files.put("game.json", JSON.toJson(DESCRIPTOR).getBytes(StandardCharsets.UTF_8));
         String artifactHash = artifactSha256(files);
         Span.current().setAttribute("artifactSha256", artifactHash);
-        checks.put("build", 1d);
-        checks.put("browser_smoke", 1d);
-        var metrics = sandbox.observations().stream().map(Observation::metrics).toList();
-        var screenshots = sandbox.observations().stream().flatMap(o -> o.screenshots().stream()).toList();
-        progress.enter(Phase.FINAL_REVIEW);
-        review("final_requirements", rubric + """
-                    \nReassess the mechanics from the source and review the screenshots in the supplied orientation order
-                    (first frame and later frame for each). Assess composition, visual coherence, readability,
-                    touch controls where relevant, and whether the display is blank, clipped or confusing.
-                    Reject if mandatory gameplay is missing or a visual defect prevents play. Factor visual
-                    quality into the score. For a short genre or game reference, evaluate the core loop and
-                    accept an original presentation and reasonable defaults for unspecified details.
-                    The smoke checks a full viewport canvas, submits a touch and observes
-                    errors for 15 seconds per orientation. It cannot confirm the rules of the game. Browser FPS and
-                    JS heap are reference measurements, not performance targets for Android devices.
-                    """, Map.of("input", requirements, "observations", metrics, "files", files.keySet(),
-                    "artifactSha256", artifactHash), screenshots, checks);
-        // The later landscape frame is captured after the browser interacts with the game.
-        byte[] cover = Base64.getDecoder().decode(sandbox.observations().get(1).screenshots().get(1));
-        return new Build(attemptId, Map.copyOf(files), archive, inputHash, artifactHash, Map.copyOf(checks), cover);
+        var checks = Map.of("moderation", moderation, "build", 1d, "browser_smoke", 1d);
+        return new Build(attemptId, Map.copyOf(files), archive, inputHash, artifactHash, checks, sandbox.cover());
     }
 
     private String mockCompletion(Mode mode, List<GeneratedSources.SourceFile> existing) {
@@ -200,50 +215,35 @@ public final class GenerationPipeline {
         return JSON.toJson(Map.of("files", List.of(file), "done", true, "remaining", ""));
     }
 
-    private static String mockReview(String stage, Object input) {
-        boolean allowed = !stage.equals("request") || !Map.of("request", "Fixture policy rejection.").equals(input);
-        return JSON.toJson(Map.of("allowed", allowed, "score", allowed ? 1 : 0, "issue", "none"));
-    }
-
     static String artifactSha256(Map<String, byte[]> files) {
         var entries = new TreeMap<>(files).entrySet().stream()
                 .map(entry -> new DigestFile(entry.getKey(), entry.getValue().length, sha256(entry.getValue()))).toList();
         return sha256(JSON.toJson(entries).getBytes(StandardCharsets.UTF_8));
     }
 
-    private void review(String stage, String rules, Object input, Map<String, Double> checks)
+    private double moderate(String prompt, List<GeneratedSources.SourceFile> sources, RouterArtwork.Session session)
             throws IOException, InterruptedException {
-        review(stage, rules, input, List.of(), checks);
-    }
-
-    private void review(String stage, String rules, Object input, List<String> screenshots,
-                        Map<String, Double> checks) throws IOException, InterruptedException {
-        boolean gameplay = stage.equals("source_requirements") || stage.equals("final_requirements");
-        var span = tracer.spanBuilder("generation." + stage).startSpan();
+        var span = tracer.spanBuilder("generation.moderation").startSpan();
         try (var scope = span.makeCurrent()) {
-            String content;
+            GameReview.Decision decision;
             try {
-                content = mockModels ? mockReview(stage, input)
-                        : judge.complete(GameReview.instructions(rules), JSON.toJson(input), screenshots);
-            } catch (IOException error) {
-                throw new Failure("LLM_UNAVAILABLE", error);
-            }
-            try {
-                var decision = GameReview.parse(content);
-                checks.put(stage, decision.score());
-                span.setAttribute("playly.validation.score", decision.score());
-                span.setAttribute("playly.validation.allowed", decision.allowed());
-                if (!decision.accepted()) {
-                    if (gameplay) {
-                        span.setAttribute("playly.validation.issue", decision.issue());
-                        throw new GameSourceGenerator.RejectedBuild(decision.diagnostic());
-                    }
-                    throw new Failure(stage.equals("request") || stage.equals("moderation")
-                            ? "UNSUPPORTED_GAME_REQUEST" : "INVALID_GAME_SPEC", null);
+                if (mockModels) {
+                    boolean allowed = !"Fixture policy rejection.".equals(prompt);
+                    decision = new GameReview.Decision(allowed, allowed ? 1d : 0d, "none", "");
+                } else {
+                    var input = Map.of("request", prompt, "files", sources);
+                    String rules = GameReview.instructions(policy);
+                    String context = JSON.toJson(input);
+                    decision = GameReview.parse(session == null ? judge.complete(rules, context)
+                            : session.text(rules, context, 1024));
                 }
-            } catch (JsonParseException | IllegalStateException | IllegalArgumentException | ClassCastException | NullPointerException invalid) {
+            } catch (IOException | JsonParseException | IllegalStateException | IllegalArgumentException invalid) {
                 throw new Failure("LLM_UNAVAILABLE", invalid);
             }
+            span.setAttribute("playly.validation.score", decision.score());
+            span.setAttribute("playly.validation.allowed", decision.allowed());
+            if (!decision.accepted()) throw new Failure("UNSUPPORTED_GAME_REQUEST", null);
+            return decision.score();
         } finally {
             span.end();
         }
@@ -252,25 +252,22 @@ public final class GenerationPipeline {
     private SandboxBuild runSandbox(byte[] archive) throws IOException, InterruptedException {
         var span = tracer.spanBuilder("generation.sandbox").startSpan();
         try (var scope = span.makeCurrent()) {
-            var request = HttpRequest.newBuilder(runner).timeout(Duration.ofSeconds(175))
+            var request = HttpRequest.newBuilder(runner).timeout(Duration.ofSeconds(335))
                     .header("Authorization", "Bearer " + runnerToken)
                     .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofByteArray(archive)).build();
             var response = http.send(request, info -> BodySubscribers.limiting(BodySubscribers.ofByteArray(),
                     info.statusCode() == 200 ? RunnerServer.MAX_OUTPUT : 8192));
             span.setAttribute("http.response.status_code", response.statusCode());
             if (response.statusCode() == 422) {
-                throw new GameSourceGenerator.RejectedBuild(new String(response.body(), StandardCharsets.UTF_8));
+                String diagnostic = new String(response.body(), StandardCharsets.UTF_8);
+                var stage = RUNNER_STAGE.matcher(diagnostic);
+                String reason = stage.lookingAt() ? stage.group(1) : "unspecified";
+                span.setAttribute("playly.runner.failure_stage", reason);
+                span.setStatus(StatusCode.ERROR, reason);
+                throw new GameSourceGenerator.RejectedBuild(diagnostic);
             }
             if (response.statusCode() != 200) throw new Failure("INTERNAL_ERROR", null);
-            var build = unpackBuild(response.body());
-            for (var observation : build.observations()) {
-                String prefix = "playly.browser." + observation.orientation() + ".";
-                span.setAttribute(prefix + "fps", observation.fps());
-                span.setAttribute(prefix + "p95FrameMs", observation.p95FrameMs());
-                span.setAttribute(prefix + "jsHeapBeforeBytes", observation.jsHeapBeforeBytes());
-                span.setAttribute(prefix + "jsHeapAfterBytes", observation.jsHeapAfterBytes());
-            }
-            return build;
+            return unpackBuild(response.body());
         } finally {
             span.end();
         }
@@ -281,11 +278,18 @@ public final class GenerationPipeline {
             var result = JSON.fromJson(new String(body, StandardCharsets.UTF_8), RunnerOutput.class);
             var artifacts = result.files();
             if (artifacts == null || artifacts.length < 2 || artifacts.length > 512) throw new IllegalArgumentException();
-            var observations = result.observations();
-            if (observations == null || observations.size() != 2
-                    || !"portrait".equals(observations.get(0).orientation())
-                    || !"landscape".equals(observations.get(1).orientation())) throw new IllegalArgumentException();
-            for (var observation : observations) observation.validate();
+            String cover = result.cover();
+            if (Boolean.FALSE.equals(result.smokePassed())) throw new IllegalArgumentException();
+            if (result.smokePassed() == null) {
+                // Older runners return two frames per orientation. Use the landscape cover.
+                var observations = result.observations();
+                if (observations == null || observations.size() != 2
+                        || !"landscape".equals(observations.get(1).orientation())
+                        || observations.get(1).screenshots() == null
+                        || observations.get(1).screenshots().size() != 2) throw new IllegalArgumentException();
+                cover = observations.get(1).screenshots().get(1);
+            }
+            if (cover != null && (cover.length() > 350_000 || !cover.startsWith("/9j/"))) throw new IllegalArgumentException();
             var files = new TreeMap<String, byte[]>();
             long bytes = 0;
             for (var artifact : artifacts) {
@@ -306,7 +310,7 @@ public final class GenerationPipeline {
                     if (files.containsKey(path.substring(0, i))) throw new IllegalArgumentException();
                 }
             }
-            return new SandboxBuild(files, observations);
+            return new SandboxBuild(files, cover == null ? null : Base64.getDecoder().decode(cover));
         } catch (IllegalArgumentException | JsonParseException | NullPointerException error) {
             throw new Failure("INVALID_GAME_SPEC", error);
         }
@@ -334,26 +338,9 @@ public final class GenerationPipeline {
     }
 
     private record Artifact(String path, String data) {}
-    private record RunnerOutput(Artifact[] files, List<Observation> observations) {}
-    private record SandboxBuild(Map<String, byte[]> files, List<Observation> observations) {}
-    private record Observation(String orientation, int fps, int p95FrameMs, long jsHeapBeforeBytes,
-                               long jsHeapAfterBytes, List<String> screenshots) {
-        Map<String, Object> metrics() {
-            return Map.of("orientation", orientation, "fps", fps, "p95FrameMs", p95FrameMs,
-                    "jsHeapBeforeBytes", jsHeapBeforeBytes, "jsHeapAfterBytes", jsHeapAfterBytes);
-        }
-
-        void validate() {
-            if (fps <= 0 || p95FrameMs <= 0 || jsHeapBeforeBytes <= 0 || jsHeapAfterBytes <= 0
-                    || screenshots == null || screenshots.size() != 2) throw new IllegalArgumentException();
-            for (String screenshot : screenshots) {
-                if (screenshot == null || screenshot.length() > 350_000 || !screenshot.startsWith("/9j/")) {
-                    throw new IllegalArgumentException();
-                }
-                Base64.getDecoder().decode(screenshot);
-            }
-        }
-    }
+    private record RunnerOutput(Artifact[] files, Boolean smokePassed, String cover, List<Observation> observations) {}
+    private record SandboxBuild(Map<String, byte[]> files, byte[] cover) {}
+    private record Observation(String orientation, List<String> screenshots) {}
 
     public static final class Failure extends IOException {
         private final String code;

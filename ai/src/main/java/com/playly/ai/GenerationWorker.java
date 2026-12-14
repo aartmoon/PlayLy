@@ -61,8 +61,7 @@ public final class GenerationWorker {
                 boolean mockModels = Boolean.parseBoolean(env("PLAYLY_MOCK_MODELS", "false"));
                 if (mockModels) System.out.println("PlayLy uses local model responses.");
                 var generation = new GenerationPipeline(http, tracer,
-                        langfuse.pinnedPrompt("playly-" + GenerationPipeline.POLICY_VERSION, GenerationPipeline.policy()),
-                        langfuse.pinnedPrompt("playly-" + GenerationPipeline.RUBRIC_VERSION, GenerationPipeline.rubric()), mockModels);
+                        langfuse.pinnedPrompt("playly-" + GenerationPipeline.POLICY_VERSION, GenerationPipeline.policy()), mockModels);
                 run(tracer, storage, generation, langfuse, mockModels);
             }
         }
@@ -199,7 +198,7 @@ public final class GenerationWorker {
             try (var scope = span.makeCurrent()) {
                 progress.enter(GenerationPipeline.Phase.PREPARATION);
                 var base = request.baseManifest() == null ? null : storage.readBase(request.baseManifest());
-                var result = pipeline.generate(request.prompt(), base, request.mode(), progress);
+                var result = pipeline.generate(request.generationId(), request.prompt(), base, request.mode(), progress, storage);
                 var output = result.build();
                 progress.enter(GenerationPipeline.Phase.STORAGE);
                 scores.write(span.getSpanContext().getTraceId(), output.attemptId(), output.artifactSha256(), output.checks());

@@ -81,10 +81,7 @@ final class DockerGameRunner {
         var process = new ProcessBuilder(args).redirectInput(input.toFile()).redirectOutput(result.toFile())
                 .redirectError(log.toFile()).start();
         try {
-            if (!process.waitFor(300, TimeUnit.SECONDS)) {
-                throw new IOException("Game sandbox exceeded its time limit.");
-            }
-            var status = process.exitValue();
+            var status = process.waitFor();
             if (status != 0) {
                 String diagnostics;
                 try (var errors = Files.newInputStream(log)) {

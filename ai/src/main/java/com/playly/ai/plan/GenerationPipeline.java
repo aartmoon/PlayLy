@@ -16,7 +16,6 @@ import java.net.http.HttpResponse.BodySubscribers;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
-import java.time.Duration;
 import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
@@ -252,7 +251,7 @@ public final class GenerationPipeline {
     private SandboxBuild runSandbox(byte[] archive) throws IOException, InterruptedException {
         var span = tracer.spanBuilder("generation.sandbox").startSpan();
         try (var scope = span.makeCurrent()) {
-            var request = HttpRequest.newBuilder(runner).timeout(Duration.ofSeconds(335))
+            var request = HttpRequest.newBuilder(runner)
                     .header("Authorization", "Bearer " + runnerToken)
                     .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofByteArray(archive)).build();
             var response = http.send(request, info -> BodySubscribers.limiting(BodySubscribers.ofByteArray(),

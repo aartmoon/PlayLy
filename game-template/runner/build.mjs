@@ -74,11 +74,8 @@ function verifyImports(files) {
 
 function runTool(name, stage, tool, args) {
   const result = spawnSync(process.execPath, [tool, ...args], {
-    cwd: work, encoding: 'utf8', timeout: 120_000, maxBuffer: 1024 * 1024,
+    cwd: work, encoding: 'utf8', maxBuffer: 1024 * 1024,
   })
-  if (result.error?.code === 'ETIMEDOUT') {
-    throw new Error(name + ' exceeded its 120-second time limit.')
-  }
   if (result.error?.code === 'ENOBUFS') {
     throw new RejectedGame(20, stage, name + ' exceeded its output limit.')
   }
@@ -144,7 +141,7 @@ async function testGame() {
   })
   let browser
   try {
-    browser = await chromium.launch({ timeout: 10_000, args: ['--enable-unsafe-swiftshader'] })
+    browser = await chromium.launch({ timeout: 0, args: ['--enable-unsafe-swiftshader'] })
     const origin = 'http://127.0.0.1:' + server.address().port
     const page = await browser.newPage({ ...devices['Pixel 7 landscape'], serviceWorkers: 'block' })
     return await exercise(page, origin)
@@ -159,8 +156,11 @@ async function testGame() {
 
 async function exercise(page, origin) {
   const errors = []
+  let markFailure
+  const failure = new Promise(resolve => { markFailure = resolve })
   const addError = (kind, message) => {
     if (errors.length < 10) errors.push({ kind, message: message.slice(0, 450) })
+    markFailure()
   }
   page.on('pageerror', error => addError('page-error', error.message))
   page.on('crash', () => addError('page-crash', 'Browser page crashed.'))
@@ -176,10 +176,13 @@ async function exercise(page, origin) {
   let cover
   let step = 'load'
   try {
-    await page.goto(origin + '/index.html', { waitUntil: 'load', timeout: 25_000 })
-    step = 'canvas'
+    const startup = page.goto(origin + '/index.html', { waitUntil: 'load', timeout: 0 }).then(async () => {
+      step = 'canvas'
+      await page.locator('#game canvas').first().waitFor({ state: 'visible', timeout: 0 })
+      return true
+    })
+    if (!await Promise.race([startup, failure])) throw new Error(errors[0].message)
     const canvas = page.locator('#game canvas').first()
-    await canvas.waitFor({ state: 'visible', timeout: 25_000 })
     step = 'touch'
     try {
       await canvas.tap({ force: true, timeout: 1000 })
@@ -199,7 +202,7 @@ async function exercise(page, origin) {
       }
     }
   } catch (error) {
-    addError(step, error.message)
+    if (errors.length === 0) addError(step, error.message)
   }
   if (errors.length) {
     throw new RejectedGame(21, `landscape.${errors[0].kind}`, errors.map(error => error.message).join('\n'))

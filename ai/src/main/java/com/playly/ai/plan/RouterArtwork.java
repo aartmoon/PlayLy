@@ -11,13 +11,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse.BodySubscribers;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.Base64;
 import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 
 public final class RouterArtwork {
@@ -35,8 +33,6 @@ public final class RouterArtwork {
     private static final BigDecimal ART_BUDGET = BigDecimal.valueOf(2);
     private static final BigDecimal TEXT_BUDGET = BigDecimal.valueOf(3);
     private static final BigDecimal PRICE_MARGIN = new BigDecimal("1.10");
-    private static final Duration IMAGE_TIMEOUT = Duration.ofSeconds(180);
-    private static final long ART_WAIT_SECONDS = 210;
     private static final int CATALOG_LIMIT = 12 * 1024 * 1024;
     private static final int IMAGE_LIMIT = 8 * 1024 * 1024;
     private final HttpClient http;
@@ -99,7 +95,7 @@ public final class RouterArtwork {
     }
 
     private JsonObject catalog(String path) throws IOException, InterruptedException {
-        var request = request(path, Duration.ofSeconds(10)).GET().build();
+        var request = request(path).GET().build();
         var response = http.send(request, info -> BodySubscribers.limiting(
                 BodySubscribers.ofString(StandardCharsets.UTF_8), CATALOG_LIMIT));
         if (response.statusCode() != 200) throw new IOException("RouterAI model catalog is unavailable");
@@ -114,8 +110,8 @@ public final class RouterArtwork {
         return amount;
     }
 
-    private HttpRequest.Builder request(String path, Duration timeout) {
-        return HttpRequest.newBuilder(root.resolve(path)).timeout(timeout).header("Authorization", "Bearer " + key);
+    private HttpRequest.Builder request(String path) {
+        return HttpRequest.newBuilder(root.resolve(path)).header("Authorization", "Bearer " + key);
     }
 
     final class Session {
@@ -160,7 +156,6 @@ public final class RouterArtwork {
         BigDecimal imageCost() { return imageBilled.get(); }
 
         CompletableFuture<Map<String, String>> art(ArtPlan plan, UUID generationId, Cache cache) {
-            long stopAt = System.nanoTime() + TimeUnit.SECONDS.toNanos(ART_WAIT_SECONDS);
             return CompletableFuture.supplyAsync(() -> {
                 String hash = GenerationPipeline.sha256((IMAGE_MODEL + "/sprites-v1\n" + plan.codeContext()).getBytes(StandardCharsets.UTF_8));
                 try {
@@ -172,8 +167,7 @@ public final class RouterArtwork {
                     boolean plateRequested = !plan.background().isBlank()
                             && reserved.multiply(BigDecimal.valueOf(atlas ? 2 : 1)).compareTo(ART_BUDGET) <= 0;
                     if ((!atlas && !plateRequested) || reserved.compareTo(ART_BUDGET) > 0
-                            || !cache.reserveArt(generationId)
-                            || stopAt - System.nanoTime() < IMAGE_TIMEOUT.toNanos()) return Map.<String, String>of();
+                            || !cache.reserveArt(generationId)) return Map.<String, String>of();
                     CompletableFuture<Map<String, String>> sprites = atlas
                             ? image(plan.atlasPrompt(), "1:1", reserved).thenApply(bytes -> {
                                 try {
@@ -207,16 +201,16 @@ public final class RouterArtwork {
                 } catch (IOException | RuntimeException unavailable) {
                     return Map.<String, String>of();
                 }
-            }).completeOnTimeout(Map.of(), ART_WAIT_SECONDS, TimeUnit.SECONDS);
+            });
         }
 
         private CompletableFuture<byte[]> image(String prompt, String ratio, BigDecimal reserved) {
             var payload = Map.of("model", IMAGE_MODEL, "prompt", prompt, "n", 1, "aspect_ratio", ratio,
                     "output_format", "png");
-            var request = request("images", IMAGE_TIMEOUT).header("Content-Type", "application/json")
+            var request = request("images").header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofString(JSON.toJson(payload))).build();
             return http.sendAsync(request, info -> BodySubscribers.limiting(
-                    BodySubscribers.ofString(StandardCharsets.UTF_8), IMAGE_LIMIT)).orTimeout(IMAGE_TIMEOUT.toSeconds(), TimeUnit.SECONDS)
+                    BodySubscribers.ofString(StandardCharsets.UTF_8), IMAGE_LIMIT))
                     .thenApply(response -> {
                         if (response.statusCode() != 200) throw new IllegalArgumentException("Image API returned an error");
                         var body = JsonParser.parseString(response.body()).getAsJsonObject();
